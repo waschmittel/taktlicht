@@ -52,10 +52,10 @@ Move the mouse anytime in standalone mode to show the shortcuts bar for **3 seco
 | `C` / `Shift+C` | Next / previous color scheme (all 9) |
 | `D` | Cycle display look (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`) |
 | `F` | Toggle fullscreen |
-| `A` | Toggle auto-cycle between enabled visualizers |
+| `A` | Cycle auto-cycle mode (`Off` → `Timer` → `Track Change`) |
 | `M` | Switch between live system audio and demo mode |
 | `G` | Cycle demo groove (`House`, `Jazz`, `Synthwave`, `Ambient`) |
-| `O` / `,` / `Cmd+,` (`Ctrl+,`) | Open / close the **Configuration Dialog** (all options, auto-cycle minutes, and visualizer cycle selection) |
+| `O` / `,` / `Cmd+,` (`Ctrl+,`) | Open / close the **Configuration Dialog** (all options, timer or track-change auto-cycle, and visualizer cycle selection) |
 | `Space` | Pause / resume |
 | `Esc` / `Q` | Close dialog or quit |
 
@@ -68,7 +68,7 @@ Move the mouse anytime in standalone mode to show the shortcuts bar for **3 seco
 ./scripts/install-macos-saver.sh --with-audio-bridge
 ```
 
-Then select **Taktlicht** in **System Settings → Screen Saver** (or **Wallpaper → Screen Saver** on macOS 26) and click **Options…** to customize visualizers, colors, display look, audio source, auto-cycle interval (in minutes, or off), and which visualizers to cycle through. To uninstall later, run `./scripts/install-macos-saver.sh --uninstall`.
+Then select **Taktlicht** in **System Settings → Screen Saver** (or **Wallpaper → Screen Saver** on macOS 26) and click **Options…** to customize visualizers, colors, display look, audio source, auto-cycle mode (off, minute timer, or probable track change on silence gaps), and which visualizers to cycle through. To uninstall later, run `./scripts/install-macos-saver.sh --uninstall`.
 
 ### Windows (10 / 11)
 
@@ -88,6 +88,7 @@ Right-click `target\release\Taktlicht.scr` → **Install** (or copy to `C:\Windo
 ```bash
 taktlicht --visualizer 00 --palette studio --display oled --fullscreen
 taktlicht --demo --groove house --auto-cycle 5    # Cycle enabled visualizers every 5 minutes (0 = off)
+taktlicht --auto-cycle-track-change               # Cycle automatically when an inter-track silence gap is detected
 taktlicht --config                # Open the Configuration Dialog directly
 taktlicht --list                  # List all visualizers, palettes, and display looks
 taktlicht --show-config           # Print config.toml path

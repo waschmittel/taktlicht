@@ -29,6 +29,7 @@ pub struct TaktlichtEngine {
     groove: GrooveKind,
     demo_mode: bool,
     auto_cycle_secs: u64,
+    auto_cycle_track_change: bool,
     cycle_mask: u32,
     cycle_elapsed: f32,
     vu_bands: usize,
@@ -104,6 +105,7 @@ impl TaktlichtEngine {
             groove: GrooveKind::default(),
             demo_mode: false,
             auto_cycle_secs: 0,
+            auto_cycle_track_change: false,
             cycle_mask: VisualizerId::ALL_MASK,
             cycle_elapsed: 0.0,
             vu_bands: 24,
@@ -125,7 +127,7 @@ impl TaktlichtEngine {
 
     fn render_frame(&mut self, dt: f32, now_epoch_secs: f64, hour: u8, minute: u8) -> bool {
         let step_dt = dt.clamp(0.0, 0.05);
-        if self.auto_cycle_secs > 0 {
+        if !self.auto_cycle_track_change && self.auto_cycle_secs > 0 {
             self.cycle_elapsed += step_dt;
             if self.cycle_elapsed >= self.auto_cycle_secs as f32 {
                 self.cycle_elapsed = 0.0;
@@ -143,6 +145,15 @@ impl TaktlichtEngine {
         } else {
             self.analyzer.step_live(step_dt, now_epoch_secs)
         };
+
+        if self.auto_cycle_track_change && frame.track_changed {
+            self.cycle_elapsed = 0.0;
+            let next = self.visualizer.next_in_mask(self.cycle_mask);
+            if next != self.visualizer {
+                self.visualizer = next;
+                self.renderer.reset_trails();
+            }
+        }
 
         let logical_w = (self.surface_config.width as f32 / self.scale).max(1.0);
         let logical_h = (self.surface_config.height as f32 / self.scale).max(1.0);
@@ -497,6 +508,22 @@ pub unsafe extern "C" fn taktlicht_engine_set_auto_cycle_minutes(
     unsafe { taktlicht_engine_set_auto_cycle_secs(engine, u64::from(minutes) * 60) };
 }
 
+/// Enables or disables auto-cycling on probable track change (inter-track silence gap).
+/// When enabled, track-change cycling takes precedence over the minute timer.
+///
+/// # Safety
+/// `engine` must be null or a valid live `TaktlichtEngine*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taktlicht_engine_set_auto_cycle_track_change(
+    engine: *mut TaktlichtEngine,
+    enabled: bool,
+) {
+    if let Some(eng) = unsafe { engine.as_mut() } {
+        eng.auto_cycle_track_change = enabled;
+        eng.cycle_elapsed = 0.0;
+    }
+}
+
 /// Sets the bitmask of visualizers included when auto-cycling (bit `i` = catalog index `i`).
 /// Passing `0` falls back to all 25 visualizers.
 ///
@@ -615,6 +642,7 @@ mod tests {
             taktlicht_engine_set_demo_mode(ptr::null_mut(), true);
             taktlicht_engine_set_auto_cycle_secs(ptr::null_mut(), 30);
             taktlicht_engine_set_auto_cycle_minutes(ptr::null_mut(), 5);
+            taktlicht_engine_set_auto_cycle_track_change(ptr::null_mut(), true);
             taktlicht_engine_set_cycle_mask(ptr::null_mut(), VisualizerId::CLOCKS_MASK);
             taktlicht_engine_set_vu_bands(ptr::null_mut(), 24);
             taktlicht_engine_push_pcm(ptr::null_mut(), ptr::null(), 0, 2, 48_000);

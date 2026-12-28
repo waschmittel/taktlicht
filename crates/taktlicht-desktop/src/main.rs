@@ -3,12 +3,16 @@
 mod audio;
 mod audio_bridge;
 mod config;
+mod keep_awake;
 mod overlay;
 
 use audio::LiveAudioHandle;
 use chrono::Timelike;
 use clap::Parser;
-use config::{AppConfig, MAX_AUTO_CYCLE_MINUTES, default_config_path, load_config, save_config};
+use config::{
+    AppConfig, AutoCycleMode, MAX_AUTO_CYCLE_MINUTES, default_config_path, load_config, save_config,
+};
+use keep_awake::KeepAwakeGuard;
 use overlay::DesktopOverlay;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -63,6 +67,10 @@ struct Cli {
     /// Automatically cycle enabled visualizers every N minutes (0 = disabled / never).
     #[arg(long, alias = "auto-cycle-minutes")]
     auto_cycle: Option<u32>,
+
+    /// Cycle enabled visualizers automatically when a probable track change (silence gap) is detected.
+    #[arg(long, alias = "cycle-on-track-change")]
+    auto_cycle_track_change: bool,
 
     /// Frequency band count for #00 Vertical Squircle Spectrum VU (8..48).
     #[arg(long)]
@@ -160,6 +168,7 @@ struct TaktlichtApp {
 
     analyzer: Analyzer,
     live_audio: Option<LiveAudioHandle>,
+    _keep_awake: Option<KeepAwakeGuard>,
     pcm_scratch: Vec<f32>,
     draw_list: DrawList,
 
@@ -190,6 +199,14 @@ impl TaktlichtApp {
         }
         if let Some(mins) = cli.auto_cycle {
             cfg.auto_cycle_minutes = mins.min(MAX_AUTO_CYCLE_MINUTES);
+            cfg.auto_cycle_mode = if cfg.auto_cycle_minutes > 0 {
+                AutoCycleMode::Timer
+            } else {
+                AutoCycleMode::Off
+            };
+        }
+        if cli.auto_cycle_track_change {
+            cfg.auto_cycle_mode = AutoCycleMode::TrackChange;
         }
         if let Some(bands) = cli.bands {
             cfg.vu_bands = bands.clamp(8, 48);
@@ -225,6 +242,12 @@ impl TaktlichtApp {
             5
         };
 
+        let keep_awake = if !config_only_mode {
+            KeepAwakeGuard::start()
+        } else {
+            None
+        };
+
         let now = Instant::now();
         Self {
             cfg,
@@ -238,6 +261,7 @@ impl TaktlichtApp {
             modifiers: ModifiersState::empty(),
             analyzer: Analyzer::new(48_000, now_epoch_sec()),
             live_audio,
+            _keep_awake: keep_awake,
             pcm_scratch: Vec::with_capacity(8192),
             draw_list: DrawList::with_capacity(2048),
             gpu: None,
@@ -583,12 +607,23 @@ impl ApplicationHandler for TaktlichtApp {
                             self.persist_config();
                         }
                         "a" => {
-                            if self.cfg.auto_cycle_minutes == 0 {
-                                self.cfg.auto_cycle_minutes =
-                                    self.last_nonzero_cycle_minutes.max(1);
-                            } else {
-                                self.last_nonzero_cycle_minutes = self.cfg.auto_cycle_minutes;
-                                self.cfg.auto_cycle_minutes = 0;
+                            match self.cfg.auto_cycle_mode {
+                                AutoCycleMode::Off => {
+                                    self.cfg.auto_cycle_mode = AutoCycleMode::Timer;
+                                    self.cfg.auto_cycle_minutes =
+                                        self.last_nonzero_cycle_minutes.max(1);
+                                }
+                                AutoCycleMode::Timer => {
+                                    if self.cfg.auto_cycle_minutes > 0 {
+                                        self.last_nonzero_cycle_minutes =
+                                            self.cfg.auto_cycle_minutes;
+                                    }
+                                    self.cfg.auto_cycle_mode = AutoCycleMode::TrackChange;
+                                }
+                                AutoCycleMode::TrackChange => {
+                                    self.cfg.auto_cycle_mode = AutoCycleMode::Off;
+                                    self.cfg.auto_cycle_minutes = 0;
+                                }
                             }
                             self.last_cycle = Instant::now();
                             self.persist_config();
@@ -634,6 +669,22 @@ impl ApplicationHandler for TaktlichtApp {
                     }
                     Some(self.analyzer.step_live(step_dt, epoch_sec))
                 };
+
+                if !self.config_only_mode
+                    && !self.paused
+                    && self.cfg.auto_cycle_on_track_change()
+                    && frame.as_ref().is_some_and(|f| f.track_changed)
+                {
+                    let next = self.cfg.visualizer.next_in_mask(self.cfg.cycle_mask());
+                    self.last_cycle = now;
+                    if next != self.cfg.visualizer {
+                        self.cfg.visualizer = next;
+                        if let Some(gpu) = &mut self.gpu {
+                            gpu.renderer.reset_trails();
+                        }
+                        self.update_title();
+                    }
+                }
 
                 let mut overlay_actions = overlay::OverlayActions::default();
                 {

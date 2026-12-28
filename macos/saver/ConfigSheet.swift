@@ -12,6 +12,8 @@ enum TaktlichtSettings {
         static let vuBands = "vuBands"
         /// Auto-cycle interval in minutes (`0` = off / never).
         static let autoCycleMinutes = "autoCycleMinutes"
+        /// Cycle automatically when an inter-track silence gap is detected (overrides timer).
+        static let autoCycleTrackChange = "autoCycleTrackChange"
         /// Legacy seconds key retained only for migrating older preferences.
         static let legacyAutoCycleSecs = "autoCycle"
         /// Bitmask of visualizers included when auto-cycling (bit `i` = catalog index `i`).
@@ -38,6 +40,7 @@ enum TaktlichtSettings {
             Key.groove: 0,
             Key.vuBands: 24,
             Key.autoCycleMinutes: 0,
+            Key.autoCycleTrackChange: false,
             Key.cycleMask: Int(taktlicht_visualizer_all_mask()),
         ]
     }
@@ -59,6 +62,10 @@ enum TaktlichtSettings {
             return max(1, min(maxAutoCycleMinutes, (legacySecs + 59) / 60))
         }
         return 0
+    }
+
+    static func loadAutoCycleTrackChange(from d: ScreenSaverDefaults) -> Bool {
+        d.bool(forKey: Key.autoCycleTrackChange)
     }
 
     static func loadCycleMask(from d: ScreenSaverDefaults) -> UInt32 {
@@ -128,11 +135,11 @@ final class TaktlichtConfigSheet: NSObject {
     private let bandsSlider = NSSlider(value: 24, minValue: 8, maxValue: 48, target: nil, action: nil)
     private let bandsValueLabel = NSTextField(labelWithString: "24 bands")
 
-    private let cycleEnabledCheck = NSButton(checkboxWithTitle: "Every", target: nil, action: nil)
+    private let cycleModePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let cycleMinutesField = NSTextField(string: "5")
     private let cycleStepper = NSStepper()
-    private let cycleSuffixLabel = NSTextField(labelWithString: "minutes")
-    private let cycleOffLabel = NSTextField(labelWithString: "Off (never)")
+    private let cycleSuffixLabel = NSTextField(labelWithString: "min")
+    private let cycleHintLabel = NSTextField(labelWithString: "")
 
     private let cycleHeaderLabel = NSTextField(labelWithString: "Visualizers to Cycle Through")
     private var visCheckboxes: [NSButton] = []
@@ -170,9 +177,10 @@ final class TaktlichtConfigSheet: NSObject {
         bandsRow.spacing = 8
         bandsRow.alignment = .centerY
 
-        // Auto-Cycle (minutes) row
-        cycleEnabledCheck.target = self
-        cycleEnabledCheck.action = #selector(cycleEnabledToggled)
+        // Auto-Cycle mode (Off / Timer / Track Change)
+        cycleModePopup.addItems(withTitles: ["Off", "Timer", "Track Change"])
+        cycleModePopup.target = self
+        cycleModePopup.action = #selector(cycleModeChanged)
 
         let intFmt = NumberFormatter()
         intFmt.numberStyle = .none
@@ -192,15 +200,15 @@ final class TaktlichtConfigSheet: NSObject {
         cycleStepper.target = self
         cycleStepper.action = #selector(cycleStepperChanged)
 
-        cycleOffLabel.textColor = .secondaryLabelColor
-        cycleOffLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        cycleHintLabel.textColor = .secondaryLabelColor
+        cycleHintLabel.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
 
         let cycleRow = NSStackView(views: [
-            cycleEnabledCheck,
+            cycleModePopup,
             cycleMinutesField,
             cycleStepper,
             cycleSuffixLabel,
-            cycleOffLabel,
+            cycleHintLabel,
         ])
         cycleRow.spacing = 6
         cycleRow.alignment = .centerY
@@ -313,7 +321,14 @@ final class TaktlichtConfigSheet: NSObject {
         bandsValueLabel.stringValue = "\(bands) bands"
 
         let mins = TaktlichtSettings.loadAutoCycleMinutes(from: d)
-        cycleEnabledCheck.state = mins > 0 ? .on : .off
+        let trackChange = TaktlichtSettings.loadAutoCycleTrackChange(from: d)
+        if trackChange {
+            cycleModePopup.selectItem(at: 2)
+        } else if mins > 0 {
+            cycleModePopup.selectItem(at: 1)
+        } else {
+            cycleModePopup.selectItem(at: 0)
+        }
         let displayMins = mins > 0 ? mins : 5
         cycleMinutesField.integerValue = displayMins
         cycleStepper.integerValue = displayMins
@@ -323,11 +338,22 @@ final class TaktlichtConfigSheet: NSObject {
     }
 
     private func syncCycleControlsEnabled() {
-        let enabled = cycleEnabledCheck.state == .on
-        cycleMinutesField.isEnabled = enabled
-        cycleStepper.isEnabled = enabled
-        cycleSuffixLabel.textColor = enabled ? .labelColor : .tertiaryLabelColor
-        cycleOffLabel.isHidden = enabled
+        let mode = cycleModePopup.indexOfSelectedItem
+        let isTimer = mode == 1
+        cycleMinutesField.isHidden = !isTimer
+        cycleStepper.isHidden = !isTimer
+        cycleSuffixLabel.isHidden = !isTimer
+        cycleMinutesField.isEnabled = isTimer
+        cycleStepper.isEnabled = isTimer
+        if mode == 2 {
+            cycleHintLabel.stringValue = "On inter-track silence gap"
+            cycleHintLabel.isHidden = false
+        } else if mode == 0 {
+            cycleHintLabel.stringValue = "Never cycle"
+            cycleHintLabel.isHidden = false
+        } else {
+            cycleHintLabel.isHidden = true
+        }
     }
 
     private func applyMaskToCheckboxes(_ mask: UInt32) {
@@ -358,7 +384,7 @@ final class TaktlichtConfigSheet: NSObject {
         bandsValueLabel.stringValue = "\(bands) bands"
     }
 
-    @objc private func cycleEnabledToggled() {
+    @objc private func cycleModeChanged() {
         syncCycleControlsEnabled()
     }
 
@@ -411,13 +437,16 @@ final class TaktlichtConfigSheet: NSObject {
         d.set(max(0, groovePopup.indexOfSelectedItem), forKey: TaktlichtSettings.Key.groove)
         d.set(max(8, min(48, bandsSlider.integerValue)), forKey: TaktlichtSettings.Key.vuBands)
 
+        let mode = cycleModePopup.indexOfSelectedItem
         let mins: Int
-        if cycleEnabledCheck.state == .on {
+        let trackChange = mode == 2
+        if mode == 1 {
             mins = max(1, min(TaktlichtSettings.maxAutoCycleMinutes, cycleMinutesField.integerValue))
         } else {
             mins = 0
         }
         d.set(mins, forKey: TaktlichtSettings.Key.autoCycleMinutes)
+        d.set(trackChange, forKey: TaktlichtSettings.Key.autoCycleTrackChange)
         d.set(Int(currentMaskFromCheckboxes()), forKey: TaktlichtSettings.Key.cycleMask)
         d.synchronize()
         onSaved()

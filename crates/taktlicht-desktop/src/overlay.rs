@@ -2,7 +2,7 @@
 //! 1. 3-second mouse-move keyboard shortcuts HUD in standalone mode (zero GPU cost when hidden).
 //! 2. Full Configuration Dialog (standalone shortcut `,` / `O` / `Cmd+,` and Windows `/c` / `--config`).
 
-use crate::config::{AppConfig, MAX_AUTO_CYCLE_MINUTES};
+use crate::config::{AppConfig, AutoCycleMode, MAX_AUTO_CYCLE_MINUTES};
 use egui::{Color32, CornerRadius, Margin, RichText, Stroke};
 use std::time::{Duration, Instant};
 use taktlicht_dsp::GrooveKind;
@@ -229,14 +229,14 @@ fn draw_shortcuts_hud(ctx: &egui::Context, cfg: &AppConfig, demo_mode: bool, alp
     let label_fg = Color32::from_rgba_unmultiplied(165, 172, 184, a(255));
     let title_fg = Color32::from_rgba_unmultiplied(230, 236, 244, a(255));
 
-    let cycle_text = if cfg.auto_cycle_minutes == 0 {
-        "Cycle: Off".to_string()
-    } else {
-        format!(
+    let cycle_text = match cfg.auto_cycle_mode {
+        AutoCycleMode::Off => "Cycle: Off".to_string(),
+        AutoCycleMode::Timer => format!(
             "Cycle: {}m ({}/25)",
             cfg.auto_cycle_minutes,
             cfg.enabled_count()
-        )
+        ),
+        AutoCycleMode::TrackChange => format!("Cycle: Track ({}/25)", cfg.enabled_count()),
     };
     let audio_text = if demo_mode {
         format!("Demo: {}", cfg.groove.display_name())
@@ -434,55 +434,82 @@ fn draw_config_dialog(
                 }
                 ui.end_row();
 
-                // Auto-Cycle Interval (minutes)
-                ui.label("Auto-Cycle (minutes)");
+                // Auto-Cycle mode (Off / Timer / Track Change)
+                ui.label("Auto-Cycle");
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
-                        let mut enabled = cfg.auto_cycle_minutes > 0;
-                        if ui.checkbox(&mut enabled, "Enable").changed() {
-                            cfg.auto_cycle_minutes = if enabled { 5 } else { 0 };
-                            actions.config_changed = true;
-                        }
-                        if enabled {
-                            let mut mins = cfg.auto_cycle_minutes.max(1);
-                            if ui
-                                .add(
-                                    egui::DragValue::new(&mut mins)
-                                        .range(1..=MAX_AUTO_CYCLE_MINUTES)
-                                        .suffix(" min"),
-                                )
-                                .changed()
-                            {
-                                cfg.auto_cycle_minutes = mins;
+                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                        for (mode, label) in [
+                            (AutoCycleMode::Off, "Off"),
+                            (AutoCycleMode::Timer, "Timer"),
+                            (AutoCycleMode::TrackChange, "Track Change"),
+                        ] {
+                            let selected = cfg.auto_cycle_mode == mode;
+                            if ui.selectable_label(selected, label).clicked() && !selected {
+                                cfg.auto_cycle_mode = mode;
+                                match mode {
+                                    AutoCycleMode::Off => cfg.auto_cycle_minutes = 0,
+                                    AutoCycleMode::Timer => {
+                                        if cfg.auto_cycle_minutes == 0 {
+                                            cfg.auto_cycle_minutes = 5;
+                                        }
+                                    }
+                                    AutoCycleMode::TrackChange => {}
+                                }
                                 actions.config_changed = true;
                             }
-                        } else {
+                        }
+                    });
+                    match cfg.auto_cycle_mode {
+                        AutoCycleMode::Off => {
                             ui.label(
-                                RichText::new("Off (never cycle)")
+                                RichText::new("Never auto-cycle")
                                     .size(12.0)
                                     .color(Color32::from_rgb(140, 148, 160)),
                             );
                         }
-                    });
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = egui::vec2(5.0, 4.0);
-                        for (label, mins) in [
-                            ("Off", 0u32),
-                            ("1m", 1),
-                            ("2m", 2),
-                            ("5m", 5),
-                            ("10m", 10),
-                            ("15m", 15),
-                            ("30m", 30),
-                            ("60m", 60),
-                        ] {
-                            let selected = cfg.auto_cycle_minutes == mins;
-                            if ui.selectable_label(selected, label).clicked() && !selected {
-                                cfg.auto_cycle_minutes = mins;
-                                actions.config_changed = true;
-                            }
+                        AutoCycleMode::Timer => {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(5.0, 4.0);
+                                let mut mins = cfg.auto_cycle_minutes.max(1);
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(&mut mins)
+                                            .range(1..=MAX_AUTO_CYCLE_MINUTES)
+                                            .suffix(" min"),
+                                    )
+                                    .changed()
+                                {
+                                    cfg.auto_cycle_minutes = mins;
+                                    actions.config_changed = true;
+                                }
+                                for (label, preset) in [
+                                    ("1m", 1u32),
+                                    ("2m", 2),
+                                    ("5m", 5),
+                                    ("10m", 10),
+                                    ("15m", 15),
+                                    ("30m", 30),
+                                    ("60m", 60),
+                                ] {
+                                    let selected = cfg.auto_cycle_minutes == preset;
+                                    if ui.selectable_label(selected, label).clicked() && !selected {
+                                        cfg.auto_cycle_minutes = preset;
+                                        actions.config_changed = true;
+                                    }
+                                }
+                            });
                         }
-                    });
+                        AutoCycleMode::TrackChange => {
+                            ui.label(
+                                RichText::new(
+                                    "Cycles when an inter-track silence gap (~1.2 s) is detected",
+                                )
+                                .size(12.0)
+                                .color(Color32::from_rgb(140, 148, 160)),
+                            );
+                        }
+                    }
                 });
                 ui.end_row();
             });

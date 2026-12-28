@@ -9,6 +9,15 @@ use taktlicht_render::{DisplayMode, PaletteId, VisualizerId};
 /// Maximum configurable auto-cycle interval (24 hours in minutes).
 pub const MAX_AUTO_CYCLE_MINUTES: u32 = 1440;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AutoCycleMode {
+    #[default]
+    Off,
+    Timer,
+    TrackChange,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AppConfig {
@@ -18,7 +27,9 @@ pub struct AppConfig {
     pub demo_mode: bool,
     pub groove: GrooveKind,
     pub vu_bands: usize,
-    /// Auto-cycle interval in minutes (`0` = disabled / never cycle).
+    /// Auto-cycle trigger mode (`off`, `timer`, or `track-change`).
+    pub auto_cycle_mode: AutoCycleMode,
+    /// Auto-cycle timer interval in minutes (`0` when `Off`).
     pub auto_cycle_minutes: u32,
     /// Legacy seconds field read only for migrating older `config.toml` files; never written.
     #[serde(skip_serializing, default)]
@@ -36,6 +47,7 @@ impl Default for AppConfig {
             demo_mode: false,
             groove: GrooveKind::House,
             vu_bands: 24,
+            auto_cycle_mode: AutoCycleMode::Off,
             auto_cycle_minutes: 0,
             auto_cycle_secs: None,
             enabled_visualizers: Vec::new(),
@@ -44,7 +56,7 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
-    /// Normalizes loaded configuration (clamps ranges, migrates legacy `auto_cycle_secs`).
+    /// Normalizes loaded configuration (clamps ranges, migrates legacy `auto_cycle_secs` / `auto_cycle_minutes`).
     pub fn normalize(&mut self) {
         self.vu_bands = self.vu_bands.clamp(8, 48);
         if self.auto_cycle_minutes == 0
@@ -58,15 +70,29 @@ impl AppConfig {
         }
         self.auto_cycle_minutes = self.auto_cycle_minutes.min(MAX_AUTO_CYCLE_MINUTES);
         self.auto_cycle_secs = None;
+        match self.auto_cycle_mode {
+            AutoCycleMode::Off if self.auto_cycle_minutes > 0 => {
+                // Migrate pre-`auto_cycle_mode` configs that only specified `auto_cycle_minutes > 0`.
+                self.auto_cycle_mode = AutoCycleMode::Timer;
+            }
+            AutoCycleMode::Timer if self.auto_cycle_minutes == 0 => {
+                self.auto_cycle_mode = AutoCycleMode::Off;
+            }
+            _ => {}
+        }
         self.set_cycle_mask(self.cycle_mask());
     }
 
     pub fn auto_cycle_duration(&self) -> Option<Duration> {
-        if self.auto_cycle_minutes == 0 {
-            None
-        } else {
+        if self.auto_cycle_mode == AutoCycleMode::Timer && self.auto_cycle_minutes > 0 {
             Some(Duration::from_secs(u64::from(self.auto_cycle_minutes) * 60))
+        } else {
+            None
         }
+    }
+
+    pub fn auto_cycle_on_track_change(&self) -> bool {
+        self.auto_cycle_mode == AutoCycleMode::TrackChange
     }
 
     pub fn cycle_mask(&self) -> u32 {
@@ -147,6 +173,7 @@ mod tests {
             demo_mode: true,
             groove: GrooveKind::Synthwave,
             vu_bands: 32,
+            auto_cycle_mode: AutoCycleMode::Timer,
             auto_cycle_minutes: 5,
             auto_cycle_secs: None,
             enabled_visualizers: vec![
@@ -170,8 +197,26 @@ mod tests {
     fn legacy_auto_cycle_secs_migrates_to_minutes() {
         let mut parsed: AppConfig = toml::from_str("auto_cycle_secs = 90\n").unwrap();
         parsed.normalize();
+        assert_eq!(parsed.auto_cycle_mode, AutoCycleMode::Timer);
         assert_eq!(parsed.auto_cycle_minutes, 2);
         assert_eq!(parsed.auto_cycle_secs, None);
+    }
+
+    #[test]
+    fn track_change_mode_round_trips_and_disables_timer() {
+        let mut cfg = AppConfig {
+            auto_cycle_mode: AutoCycleMode::TrackChange,
+            auto_cycle_minutes: 5,
+            ..Default::default()
+        };
+        cfg.normalize();
+        let toml_str = toml::to_string_pretty(&cfg).unwrap();
+        assert!(toml_str.contains("auto_cycle_mode = \"track-change\""));
+        let mut parsed: AppConfig = toml::from_str(&toml_str).unwrap();
+        parsed.normalize();
+        assert_eq!(parsed.auto_cycle_mode, AutoCycleMode::TrackChange);
+        assert!(parsed.auto_cycle_on_track_change());
+        assert_eq!(parsed.auto_cycle_duration(), None);
     }
 
     #[test]

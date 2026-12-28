@@ -84,6 +84,7 @@ void taktlicht_engine_set_groove(TaktlichtEngine *engine, uint32_t index);
 void taktlicht_engine_set_demo_mode(TaktlichtEngine *engine, bool enabled);
 void taktlicht_engine_set_auto_cycle_secs(TaktlichtEngine *engine, uint64_t secs);
 void taktlicht_engine_set_auto_cycle_minutes(TaktlichtEngine *engine, uint32_t minutes);
+void taktlicht_engine_set_auto_cycle_track_change(TaktlichtEngine *engine, bool enabled);
 void taktlicht_engine_set_cycle_mask(TaktlichtEngine *engine, uint32_t mask);
 void taktlicht_engine_set_vu_bands(TaktlichtEngine *engine, uint32_t bands);
 

@@ -47,6 +47,7 @@ taktlicht/
     │       ├── lib.rs                 # Analyzer, AnalysisFrame, GrooveKind, N_BINS, SCROLL_LEN
     │       ├── fft.rs                 # Hann window + rustfft -> 64 log bands, Parseval 6-band flux, 420Hz wave
     │       ├── tempo.rs               # 100 Hz OSS comb-autocorrelation BPM & circular-phasor PLL beat tracker
+    │       ├── track.rs               # Inter-track silence gap probable track-change detector
     │       ├── physics.rs             # Peak-hold gravity, AGC dynamic VU, sub-pixel scroll, sub-row #04, #47 hand
     │       └── synth.rs               # 4-groove musical demo generator (House/Jazz/Synth/Ambient)
     ├── taktlicht-render/              # Pure Rust + wgpu renderer (all 25 visualizers, 9 palettes, 4 displays)
@@ -74,6 +75,8 @@ taktlicht/
             ├── main.rs                # winit 0.30 loop, CLI + Windows /s /p /c + --audio-bridge
             ├── audio_bridge.rs        # Headless 127.0.0.1:47620 UDP PCM streamer for sandboxed .appex
             ├── config.rs              # TOML user preferences (~/.config/taktlicht/config.toml)
+            ├── keep_awake.rs          # macOS `caffeinate -di -w <pid>` guard preventing sleep/screensaver
+            ├── overlay.rs             # 3s shortcuts HUD & Configuration Dialog (`egui` 0.38)
             └── audio/
                 ├── mod.rs             # Shared stereo PCM ring queue & backend selection
                 ├── macos_tap.rs       # Spawns taktlicht_tap & streams f32le PCM into ring queue

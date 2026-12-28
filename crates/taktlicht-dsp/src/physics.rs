@@ -3,6 +3,7 @@
 
 use crate::fft::LiveMetrics;
 use crate::tempo::TempoTracker;
+use crate::track::TrackChangeDetector;
 use crate::{AnalysisFrame, N_BINS, N_WAVE, OSC_COLS, OSC_ROWS, SCROLL_LEN, Shockwave};
 
 pub(crate) struct PhysicsState {
@@ -75,6 +76,9 @@ pub(crate) struct PhysicsState {
     t_mid: f32,
     t_treble: f32,
     running_peak: f32,
+
+    track_detector: TrackChangeDetector,
+    track_changed: bool,
 }
 
 impl PhysicsState {
@@ -133,6 +137,8 @@ impl PhysicsState {
             t_mid: 0.0,
             t_treble: 0.0,
             running_peak: 0.0,
+            track_detector: TrackChangeDetector::new(),
+            track_changed: false,
         }
     }
 
@@ -484,6 +490,10 @@ impl PhysicsState {
             self.t_bass -= 0.088;
             push_shift(&mut self.scroll_bass, self.dyn_bass);
         }
+
+        // Probable track-change detection (raw linear RMS on live audio, dynamic RMS in demo mode)
+        let track_level = live.map(|m| m.rms_l.max(m.rms_r)).unwrap_or(self.rms);
+        self.track_changed = self.track_detector.step(dt, track_level);
     }
 
     pub(crate) fn snapshot(&self) -> AnalysisFrame {
@@ -521,6 +531,7 @@ impl PhysicsState {
             scroll_bass_frac: (self.t_bass / 0.088).clamp(0.0, 0.999),
             scroll_mid_frac: (self.t_mid / 0.044).clamp(0.0, 0.999),
             scroll_treble_frac: (self.t_treble / 0.022).clamp(0.0, 0.999),
+            track_changed: self.track_changed,
         }
     }
 }

@@ -4,6 +4,7 @@ mod fft;
 mod physics;
 mod synth;
 mod tempo;
+mod track;
 
 pub use synth::GrooveKind;
 
@@ -69,6 +70,8 @@ pub struct AnalysisFrame {
     pub scroll_bass_frac: f32,
     pub scroll_mid_frac: f32,
     pub scroll_treble_frac: f32,
+    /// `true` on the single frame a probable new track begins after an inter-track silence gap.
+    pub track_changed: bool,
 }
 
 impl AnalysisFrame {
@@ -108,6 +111,7 @@ impl AnalysisFrame {
             scroll_bass_frac: 0.0,
             scroll_mid_frac: 0.0,
             scroll_treble_frac: 0.0,
+            track_changed: false,
         }
     }
 
