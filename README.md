@@ -1,216 +1,148 @@
 <div align="center">
-  <img src="assets/icon.png" width="112" height="112" alt="Taktlicht icon" />
+  <img src="assets/icon.png" width="108" height="108" alt="Taktlicht icon" />
 
   <h1>Taktlicht</h1>
 
-  <p><strong>Minimalist, OLED-first real-time music visualizer &amp; native screensaver</strong><br />
-  25 beat-reactive &amp; clock visualizations at 60–120+ fps on pure <code>#000000</code> black — for macOS, Windows, Linux &amp; Android.</p>
+  <p>A calm, minimalist music visualizer and screensaver for <strong>Mac, Windows, Linux, and Android</strong>.<br />
+  25 beat-reactive &amp; clock visuals on pure black — designed to look great on OLED and Mini-LED screens.</p>
 
   <p>
-    <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-111111?style=flat-square" alt="Platforms" />
-    <img src="https://img.shields.io/badge/visualizers-25%20modes-1db954?style=flat-square" alt="25 Visualizers" />
-    <img src="https://img.shields.io/badge/palettes-9%20OLED%20themes-38bdf8?style=flat-square" alt="9 Palettes" />
-    <img src="https://img.shields.io/badge/display-OLED%20%7C%20CRT%20%7C%20Phosphor%20%7C%20VFD-eab308?style=flat-square" alt="4 Display Looks" />
-    <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20wgpu-f97316?style=flat-square" alt="Rust + wgpu" />
-    <img src="https://img.shields.io/badge/license-MIT-64748b?style=flat-square" alt="MIT License" />
-  </p>
-
-  <p>
-    <a href="#-watch-the-60fps-demo">Watch 60fps Video</a> ·
-    <a href="#-try-it-in-30-seconds">Quick Start</a> ·
-    <a href="#-all-25-visualizations">25 Visualizations</a> ·
-    <a href="#-keyboard-controls">Controls</a> ·
-    <a href="#-screen-saver-setup">Screen Saver</a> ·
-    <a href="#-documentation">Docs</a>
+    <a href="https://youtu.be/jgBcEtzCrR8"><img src="https://img.shields.io/badge/▶%20Watch%2060fps%20Demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch 60fps Demo on YouTube" /></a>
+    <a href="https://github.com/waschmittel/taktlicht/releases"><img src="https://img.shields.io/badge/⬇%20Download%20Latest-1db954?style=for-the-badge" alt="Download Latest Release" /></a>
   </p>
 
   <br />
 
-  <img src="assets/demo-matrix.gif" width="100%" alt="Taktlicht 5x5 matrix demo showing all 25 real-time visualizations reacting to music on pure OLED black" />
+  <img src="assets/demo-matrix.gif" width="100%" alt="Taktlicht 5x5 matrix demo showing all 25 real-time visualizations reacting to music on pure black" />
 
-  <p><em>All 25 Taktlicht visualizations reacting simultaneously to live audio on pure <code>#000000</code> OLED black across all 9 color schemes.</em></p>
+  <p><em>All 25 visualizations reacting to music at once across Taktlicht's 9 color themes.</em></p>
 </div>
 
 ---
 
-## 🎬 Watch the 60fps Demo
+## What It Does
 
-> **Full 1080p 60fps Showcase (with audio)** — tours all 25 visualizers, 9 OLED palettes, all 4 display looks (`OLED Pure`, `CRT`, `CRT + Phosphor`, `VFD`), and the Now Playing Horizon Strip.
->
-> [![Watch Taktlicht 60fps Demo on YouTube](https://img.shields.io/badge/▶%20Watch%201080p%2060fps%20Demo%20on%20YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/jgBcEtzCrR8)
+**Taktlicht** (*German: beat + light*) turns whatever music is playing on your device into a crisp, distraction-free display:
 
----
-
-## ✨ Why Taktlicht?
-
-Most music visualizers drown your screen in gray frames, chaotic particles, or heavy browser wrappers. **Taktlicht** (*German: beat + light*) is engineered like a piece of Dieter Rams / Braun hi-fi hardware for modern OLED & Mini-LED displays:
-
-| | |
-| --- | --- |
-| **🖤 Pure `#000000` OLED Black** | Zero inactive gray bars, bezels, or background clutter. When audio is quiet, unlit pixels stay exact `#000000` so OLED pixels and Mini-LED dimming zones turn completely off. |
-| **🎧 Live System Audio — Zero Virtual Drivers** | Reacts directly to whatever is playing on your machine (macOS 14.2+ CoreAudio Tap, Windows WASAPI loopback, Linux PipeWire/PulseAudio, Android) — no BlackHole or virtual cables needed. |
-| **🥁 Real Musical Beat Tracking** | Locks onto your song's true rhythm instead of strobing on every drum hit — gently pulsing clock colons and stepping the analog Braun second hand (`#47`) on every beat. |
-| **📺 4 Hardware Display Looks** | Switch anytime between **OLED Pure**, **CRT**, **CRT + Phosphor** (ProMotion-safe 30 Hz persistence trail), and **VFD** (retro vacuum fluorescent display). |
-| **🎵 Now Playing Horizon Strip** | Optional zero-overlap bottom bar with a `16×16` squircle-matrix cover art, `5×7` dot-matrix track readout, and `1 px` horizon progress hairline — plus automatic visualizer cycling on track changes. |
-| **⚡ Native & Featherweight** | Written in Rust + `wgpu` (Metal, DX12, Vulkan, GLES3). Runs silky-smooth at 60–120+ fps as a standalone app or a native system screensaver. |
+- **Pure black background:** No gray bars, borders, or background clutter — unlit parts of the screen stay completely black.
+- **Works with any music app:** Reacts directly to your system audio (Spotify, Apple Music, YouTube, browser, etc.) with no extra audio drivers to install. Also includes 4 built-in demo grooves if nothing is playing.
+- **25 visuals, 9 color themes, 4 screen looks:** Mix and match spectrum meters, scrolling ribbons, pulsing rings, and minimalist clocks across **OLED**, **CRT**, **CRT + Phosphor**, and **VFD** looks.
+- **Optional Now Playing bar:** Shows the current song, artist, pixel-art album cover, and a thin progress line along the bottom (toggle anytime with `N`).
+- **App or Screen Saver:** Use it in a window, fullscreen, or as your system screensaver with automatic cycling on a timer or when the song changes.
 
 ---
 
-## 🚀 Try It in 30 Seconds
+## Download & Install
 
-> Looking for **prebuilt downloads**, OS prerequisites, audio permissions, or troubleshooting? See **[docs/building-and-installing.md](docs/building-and-installing.md)**.
+Prebuilt downloads for every platform are on the **[Releases page](https://github.com/waschmittel/taktlicht/releases)**.
 
-### macOS & Linux
+> [!NOTE]
+> Taktlicht is open source and doesn't use a paid Apple Developer ID or Windows code-signing certificate yet, so macOS and Windows will show a standard first-run warning on manual downloads. On Mac, installing with **Homebrew** handles this automatically.
+
+### macOS (14.2+, Apple Silicon)
+
+**With [Homebrew](https://brew.sh)** *(easiest — clears the macOS download warning automatically)*:
 
 ```bash
-# 1. Launch immediately (builds automatically if needed)
-./scripts/run.sh
+# Standalone app only
+brew install waschmittel/taktlicht/taktlicht
 
-# 2. No music playing right now? Try a built-in demo groove + CRT Phosphor look:
-./scripts/run.sh --demo --groove synth --palette synthwave --display crt-phosphor
+# App + macOS Screen Saver
+brew install waschmittel/taktlicht/taktlicht-screensaver
 ```
 
-### Windows
-
-```powershell
-cargo build --release -p taktlicht-desktop
-.\target\release\taktlicht.exe --demo --groove house
-```
-
-### Install macOS Standalone App (Optional)
-
-```bash
-./build.sh --app
-./scripts/install-macos-saver.sh --app-only
-```
-
-- **Fullscreen anytime:** Press `F` (or pass `--fullscreen`).
-- **Open settings anytime:** Press `O`, `,`, or `Cmd+,` (`Ctrl+,` on Windows/Linux).
-- **Android:** The APK includes both a standalone fullscreen app and a native Android Screen Saver — see **[android/README.md](android/README.md)**.
-
----
-
-## 🎨 All 25 Visualizations
-
-Every visualization works with all **9 color schemes** (`Studio Green`, `Monochrome`, `Warm Amber`, `Synthwave`, `VFD Cyan-Mint`, `P31 Phosphor`, `Crimson Night`, `Nordic Ice`, `Sunset Heat`) and all **4 display looks** (`OLED Pure`, `CRT`, `CRT + Phosphor`, `VFD`).
-
-### Core & Spectrum (7)
-| Code | Visualization | Character |
-| --- | --- | --- |
-| `#00` | **Vertical Squircle Spectrum VU** | Classic studio segmented LED meter with floating peak caps |
-| `#01` | **Floating Peak Dots** | Ultra-minimalist hairline stems crowned by luminous peak dots |
-| `#02` | **Mirror Spectrum** | Horizon-reflected stereo spectrum with soft water-like fade |
-| `#04` | **Squircle Matrix Oscilloscope** | Temporally smoothed retro dot-matrix stereo waveform trail |
-| `#07` | **Hairline Needle Forest** | High-density precision frequency needles with accent tips |
-| `#11` | **Stereo Multi-Band Pillars** | Bold architectural left/right frequency pillars |
-| `#22` | **Aurora Vertical Curtains** | Smoothly tapered spectral light filaments drifting in pure black |
-
-### Scrolling VU (3)
-| Code | Visualization | Character |
-| --- | --- | --- |
-| `#31b` | **Scrolling Thick-Line VU Tape** | Sub-pixel smooth rolling loudness tape with peak trace |
-| `#32` | **Stereo Scrolling Line Ribbon** | Dual-channel mirrored scrolling audio ribbon |
-| `#33` | **Parallax 3-Band Scrolling Lines** | Treble (`4×`), Mid (`2×`), and Bass (`1×`) depth-layered scrolling lanes |
-
-### Beat & Motion (5)
-| Code | Visualization | Character |
-| --- | --- | --- |
-| `#08` | **Thick Breathing Concentric Rings** | Chromatic nested rings expanding organically with bass & beat |
-| `#36` | **Beat-Shockwave Squircle Grid** | Full-screen squircle matrix rippled by expanding beat shockwaves |
-| `#37` | **Beat Horizon Pulse Bar** | Sculpted diamond-profile center energy beam |
-| `#39` | **Dynamic Spectral Beat Woofers** | Dual stereo spring-damper speaker cones with spectral halos |
-| `#42` | **Bass-Core Ring + Polar Tick Crown** | Central bass core encircled by a 360° radial spectrum crown |
-
-### Clock Visualizations (10)
-| Code | Visualization | Character |
-| --- | --- | --- |
-| `#30` | **Ambient Clock + Audio Halo** | Minimalist Inter Display clock framed by a radial spectrum halo |
-| `#38` | **Perimeter Frame + Clock** | Four-edge inward spectrum frame surrounding a centered beat clock |
-| `#44` | **Beat Clock + Hi-Res Scrolling VU** | Crisp digital time paired with a full-width rolling VU strip |
-| `#45` | **Squircle VU + Floating Minimal Clock** | Segmented studio VU beneath a floating beat-pulsed clock |
-| `#46` | **Squircle-Matrix Beat Clock** | Retro `5×7` squircle digits filled live by a 20-band spectrum |
-| `#47` | **Analog Braun Hands + Beat-Synced Second** | Iconic Braun-inspired dial whose second hand steps on every beat |
-| `#49` | **Horizon Mirror Clock** | Centered beat clock above a downward-hanging spectral horizon |
-| `#50` | **Stereo Pillars Flanking Clock** | Balanced left/right stereo pillars framing the centered clock |
-| `#51` | **Corner Clock + Parallax Scroll** | Top-right minimal `HH:MM` over 3-speed parallax scrolling lanes |
-| `#52` | **Aurora Curtain Clock** | Centered beat clock floating over vertical aurora light strands |
-
----
-
-## ⌨️ Keyboard Controls
-
-Move the mouse anytime in standalone mode to reveal the shortcuts bar for **3 seconds** (zero GPU overhead when hidden).
-
-| Key | Action |
-| --- | --- |
-| `←` / `→` | Previous / next enabled visualizer *(also steps enabled palettes when **Cycle Colors** is on)* |
-| `C` / `Shift+C` | Next / previous enabled color scheme |
-| `D` | Cycle display look (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`) |
-| `F` | Toggle fullscreen |
-| `A` | Cycle auto-cycle mode (`Off` → `Timer` → `Track Change`) |
-| `N` | Toggle the **Now Playing** Horizon Baseline Strip |
-| `O` / `,` / `Cmd+,` (`Ctrl+,`) | Open / close the **Configuration Dialog** |
-| `Space` | Pause / resume |
-| `Esc` / `Q` | Close dialog or quit |
-
----
-
-## 🖥️ Screen Saver Setup
-
-### macOS (14.2+)
-
-```bash
-./build.sh --app
-./scripts/install-macos-saver.sh --with-audio-bridge
-```
-
-Select **Taktlicht** in **System Settings → Screen Saver** *(or **Wallpaper → Screen Saver** on macOS 26)* and click **Options…** to pick visualizers, color schemes, display look, audio source, and timer or track-change auto-cycling. Uninstall anytime with `./scripts/install-macos-saver.sh --uninstall`.
-
-### Windows (10 / 11)
-
-```powershell
-.\scripts\package-windows-scr.ps1
-```
-
-Right-click `target\release\Taktlicht.scr` → **Install** *(or copy to `C:\Windows\System32\` as Administrator)*, then click **Settings…** in Windows Screen Saver Settings.
-
-### Linux & Android
-
-- **Linux:** Hook `taktlicht --screensaver` into `hypridle`, `swayidle`, or `xscreensaver` — ready-to-use snippets in **[docs/building-and-installing.md](docs/building-and-installing.md#linux-wayland--x11)**.
-- **Android:** Install the APK via **[android/README.md](android/README.md)**, then choose **Taktlicht** under **Settings → Display → Screen saver**.
-
----
-
-## 🛠️ CLI Options
+Then open **Taktlicht** once and allow **System Audio Recording** when asked so it can listen to your music.
 
 <details>
-<summary>Show all command-line flags &amp; examples</summary>
+<summary>Manual macOS install &amp; Screen Saver tips</summary>
 
-```bash
-taktlicht --visualizer 00 --palette studio --display oled --fullscreen
-taktlicht --demo --groove house --auto-cycle 5          # Cycle enabled visualizers every 5 min (0 = off)
-taktlicht --auto-cycle-track-change --cycle-palettes    # Cycle visualizers & palettes on track changes
-taktlicht --no-now-playing                              # Hide the Now Playing Horizon Baseline Strip
-taktlicht --config                                      # Open the Configuration Dialog directly
-taktlicht --list                                        # List all 25 visualizers, 9 palettes & 4 display looks
-taktlicht --show-config                                 # Print config.toml path
-taktlicht --screensaver                                 # Fullscreen screensaver mode (exit on input)
-taktlicht --audio-bridge                                # Background local audio bridge for macOS Screen Saver
-```
+1. Download either `Taktlicht-macos-standalone-arm64-*.app.zip` (app only) or `Taktlicht-macos-appex-arm64-*.app.zip` (app + Screen Saver) from **[Releases](https://github.com/waschmittel/taktlicht/releases)**.
+2. Unzip and move `Taktlicht.app` into `/Applications`.
+3. If macOS blocks opening it, either go to **System Settings → Privacy & Security → Open Anyway**, or run:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Taktlicht.app
+   ```
+4. Open **Taktlicht** once and allow **System Audio Recording**.
+5. **For the Screen Saver:** Open **System Settings → Screen Saver** *(or **Wallpaper → Screen Saver** on macOS 26)* and choose **Taktlicht**. Click **Options…** to customize.
+   - Because macOS restricts Screen Savers from listening to audio directly, run `/Applications/Taktlicht.app/Contents/MacOS/taktlicht --audio-bridge` if you want the Screen Saver to react to live music (or use built-in demo grooves in **Options…**).
+   - After an upgrade, run `killall WallpaperAgent` so macOS loads the new version.
+
+</details>
+
+<details>
+<summary>Windows (10 / 11)</summary>
+
+1. Download `Taktlicht-windows-standalone-x86_64-*.exe` (standalone app) or `Taktlicht-windows-screensaver-x86_64-*.scr` (Windows Screen Saver) from **[Releases](https://github.com/waschmittel/taktlicht/releases)**.
+2. Right-click the file → **Properties** → check **Unblock** → **OK**.
+3. Double-click the `.exe` to run (press `F` for fullscreen), or right-click the `.scr` → **Install** to set it as your Screen Saver.
+4. If Windows SmartScreen appears, click **More info → Run anyway**.
+
+</details>
+
+<details>
+<summary>Linux</summary>
+
+1. Download `Taktlicht-linux-standalone-x86_64-*.tar.gz` from **[Releases](https://github.com/waschmittel/taktlicht/releases)** and extract it.
+2. Run `./taktlicht` (press `F` for fullscreen).
+3. Want to use it as a screensaver? Point `hypridle`, `swayidle`, or `xscreensaver` to `taktlicht --screensaver` — examples are in **[docs/building-and-installing.md](docs/building-and-installing.md#linux-wayland--x11)**.
+
+</details>
+
+<details>
+<summary>Android</summary>
+
+1. Download `Taktlicht-android-*.apk` from **[Releases](https://github.com/waschmittel/taktlicht/releases)** and install it.
+2. Open **Taktlicht** once and allow audio permission. Swipe left/right to change visuals, tap to change colors, double-tap for CRT/VFD looks, and long-press for settings.
+3. To use it as your Screen Saver, go to **Settings → Display → Screen saver** and pick **Taktlicht**.
 
 </details>
 
 ---
 
-## 📚 Documentation
+## Controls
 
-- **[Building & Installing](docs/building-and-installing.md)** — Prebuilt downloads, prerequisites, permissions, troubleshooting, and uninstalling
-- **[Visual Design System](docs/visual-design.md)** — OLED aesthetic guardrails, palette rules, and how to add new visualizations
-- **[Architecture](docs/architecture.md)** — Rust + `wgpu` 4-crate workspace, DSP pipeline, and native FFI bridge
-- **[Screen Saver Engineering Notes](docs/screensaver-notes.md)** — Platform specifics for macOS `.appex`, Windows `.scr`, Linux, and Android
-- **[Architecture Decision Records](docs/adr/README.md)** — Design history and key engineering decisions
-- **[Contributor & Agent Guide](AGENTS.md)** — Build checks, invariants, and coding guidelines
+Move your mouse anytime in the app to see the shortcuts bar for 3 seconds.
+
+| Key | What it does |
+| --- | --- |
+| `←` / `→` | Switch visualization |
+| `C` / `Shift+C` | Switch color theme |
+| `D` | Switch screen look (`OLED` → `CRT` → `CRT + Phosphor` → `VFD`) |
+| `N` | Show / hide the **Now Playing** bar |
+| `A` | Auto-cycle visuals (`Off` → `Timer` → `On Song Change`) |
+| `F` | Toggle fullscreen |
+| `O` or `,` | Open **Settings** (pick favorite visuals, colors, and auto-cycle options) |
+| `Space` | Pause / resume |
+| `Esc` / `Q` | Close settings or quit |
 
 ---
 
-<p align="center"><sub>Released under the <a href="LICENSE">MIT License</a> · Built with Rust &amp; <code>wgpu</code></sub></p>
+## All 25 Visualizations
+
+<details>
+<summary>Browse the full list of visualizations &amp; color themes</summary>
+
+- **Spectrum (7):** `#00` Vertical Squircle VU, `#01` Floating Peak Dots, `#02` Mirror Spectrum, `#04` Matrix Oscilloscope, `#07` Hairline Needle Forest, `#11` Stereo Multi-Band Pillars, `#22` Aurora Vertical Curtains
+- **Scrolling (3):** `#31b` Scrolling VU Tape, `#32` Stereo Scrolling Ribbon, `#33` Parallax 3-Band Lines
+- **Beat & Motion (5):** `#08` Breathing Concentric Rings, `#36` Beat-Shockwave Grid, `#37` Beat Horizon Pulse, `#39` Spectral Beat Woofers, `#42` Bass-Core Polar Crown
+- **Clocks (10):** `#30` Ambient Clock + Halo, `#38` Perimeter Frame Clock, `#44` Beat Clock + Scrolling VU, `#45` Squircle VU + Floating Clock, `#46` Squircle-Matrix Beat Clock, `#47` Analog Braun Clock (beat-synced second hand), `#49` Horizon Mirror Clock, `#50` Stereo Pillars Clock, `#51` Corner Clock + Parallax, `#52` Aurora Curtain Clock
+
+**9 Color Themes:** Studio Green, Monochrome, Warm Amber, Synthwave, VFD Cyan-Mint, P31 Phosphor, Crimson Night, Nordic Ice, and Sunset Heat.
+
+</details>
+
+---
+
+## Building from Source & Technical Docs
+
+Want to build Taktlicht yourself, use CLI flags, or learn how it works under the hood?
+
+- **[Building & Installing](docs/building-and-installing.md)** — Building from source, CLI options, permissions, troubleshooting, and uninstalling
+- **[Visual Design Guide](docs/visual-design.md)** — Design principles and how to add new visualizations
+- **[Architecture](docs/architecture.md)** — Rust + GPU rendering architecture
+- **[Screen Saver Notes](docs/screensaver-notes.md)** — Platform details for macOS, Windows, Linux, and Android
+- **[Contributor Guide](AGENTS.md)** — Development workflow and checks
+
+---
+
+<p align="center"><sub>Open source under the <a href="LICENSE">MIT License</a></sub></p>

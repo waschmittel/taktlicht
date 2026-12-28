@@ -15,7 +15,23 @@ Taktlicht ships in **two modes on every platform**:
 
 ## Prebuilt Downloads & Automated Releases (GitHub Actions)
 
-Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml), which builds and publishes both **standalone (non-screensaver)** and **native screensaver** downloads plus `SHA256SUMS.txt`:
+### macOS via Homebrew
+
+The easiest way to install on macOS 14.2+ (Apple Silicon) is via the [Homebrew tap](https://github.com/waschmittel/homebrew-taktlicht), which automatically clears the download quarantine attribute:
+
+```bash
+# Standalone app only (no Screen Saver extension)
+brew install waschmittel/taktlicht/taktlicht
+
+# App + native macOS Screen Saver (.appex)
+brew install waschmittel/taktlicht/taktlicht-screensaver
+```
+
+Both casks install `/Applications/Taktlicht.app` and conflict with each other. After installing, open **Taktlicht** once (`open -a Taktlicht`) to grant **System Audio Recording** permission (and register the Screen Saver extension for `taktlicht-screensaver`).
+
+### Automated Releases
+
+Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml), which builds and publishes both **standalone (non-screensaver)** and **native screensaver** downloads plus `SHA256SUMS.txt`, and automatically updates both casks in [`waschmittel/homebrew-taktlicht`](https://github.com/waschmittel/homebrew-taktlicht) using the `HOMEBREW_TAP_TOKEN` repository secret (a fine-grained PAT with **Contents: read and write** on `homebrew-taktlicht`):
 
 - **macOS (Apple Silicon):**
   - `Taktlicht-macos-standalone-arm64-<ver>.app.zip` — Pure standalone `Taktlicht.app` (no Screen Saver extension).

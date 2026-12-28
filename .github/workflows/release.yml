@@ -324,7 +324,7 @@ jobs:
 
           | Platform | First-run setup |
           | --- | --- |
-          | **macOS** | Unzip, move \`Taktlicht.app\` to \`/Applications\`, clear quarantine (\`xattr -dr com.apple.quarantine /Applications/Taktlicht.app\`) or use **System Settings → Privacy & Security → Open Anyway**, and launch \`Taktlicht.app\` once to grant **System Audio Recording** permission. For the \`.appex\` Screen Saver, select **Taktlicht** in **System Settings → Screen Saver** (and optionally run \`/Applications/Taktlicht.app/Contents/MacOS/taktlicht --audio-bridge\` or \`./scripts/install-macos-saver.sh --with-audio-bridge\` for live system audio in the sandboxed saver). |
+          | **macOS** | Easiest: \`brew install waschmittel/taktlicht/taktlicht\` (standalone) or \`brew install waschmittel/taktlicht/taktlicht-screensaver\` (app + Screen Saver), which clears quarantine automatically. Or manually unzip, move \`Taktlicht.app\` to \`/Applications\`, clear quarantine (\`xattr -dr com.apple.quarantine /Applications/Taktlicht.app\`) or use **System Settings → Privacy & Security → Open Anyway**, and launch \`Taktlicht.app\` once to grant **System Audio Recording** permission. For the \`.appex\` Screen Saver, select **Taktlicht** in **System Settings → Screen Saver** (and optionally run \`/Applications/Taktlicht.app/Contents/MacOS/taktlicht --audio-bridge\` or \`./scripts/install-macos-saver.sh --with-audio-bridge\` for live system audio in the sandboxed saver). |
           | **Windows** | Right-click the \`.exe\` or \`.scr\` → **Properties** → check **Unblock** → **OK**. For \`.scr\`, right-click → **Install**. If SmartScreen prompts, click **More info → Run anyway**. |
           | **Linux** | Extract the \`.tar.gz\` and run \`./taktlicht\` (or \`./taktlicht --screensaver\` from your idle daemon). |
           | **Android** | Sideload the APK, open **Taktlicht** once to grant \`RECORD_AUDIO\` permission (swipe left/right for visualizers, tap for palettes, double-tap for CRT/VFD), and optionally select **Taktlicht** under **Settings → Display → Screen saver**. |
@@ -338,3 +338,121 @@ jobs:
           files: release-assets/*
           body_path: notes.md
           generate_release_notes: true
+
+  homebrew:
+    name: Update Homebrew tap
+    needs: release
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      - name: Rewrite casks and push to tap
+        shell: bash
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF#refs/tags/}"
+          v="${tag#v}"
+          standalone_zip="artifacts/macos-$v/Taktlicht-macos-standalone-arm64-$v.app.zip"
+          standalone_sha=$(sha256sum "$standalone_zip" | cut -d' ' -f1)
+          saver_zip="artifacts/macos-$v/Taktlicht-macos-appex-arm64-$v.app.zip"
+          saver_sha=$(sha256sum "$saver_zip" | cut -d' ' -f1)
+
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/homebrew-taktlicht.git" tap
+          mkdir -p tap/Casks
+
+          cat > tap/Casks/taktlicht.rb <<EOF
+          cask "taktlicht" do
+            version "$v"
+            sha256 "$standalone_sha"
+
+            url "https://github.com/${GITHUB_REPOSITORY}/releases/download/v#{version}/Taktlicht-macos-standalone-arm64-#{version}.app.zip"
+            name "Taktlicht"
+            desc "Minimalist OLED-first real-time music visualizer (standalone app)"
+            homepage "https://github.com/${GITHUB_REPOSITORY}"
+
+            conflicts_with cask: "taktlicht-screensaver"
+            depends_on macos: ">= :sonoma"
+            depends_on arch: :arm64
+
+            app "Taktlicht.app"
+
+            # The app is ad-hoc signed, so macOS would refuse to launch a quarantined copy.
+            preflight_steps do
+              run "/usr/bin/xattr",
+                  args: ["-dr", "com.apple.quarantine", "{{staged_path}}/Taktlicht.app"]
+            end
+
+            zap trash: [
+              "~/Library/Application Support/taktlicht",
+              "~/Library/Preferences/dev.taktlicht.app.plist",
+            ]
+
+            caveats <<~EOS
+              Launch Taktlicht once and grant System Audio Recording permission when prompted
+              so it can react to your Mac's audio. Press F for fullscreen, or O for settings.
+            EOS
+          end
+          EOF
+
+          cat > tap/Casks/taktlicht-screensaver.rb <<EOF
+          cask "taktlicht-screensaver" do
+            version "$v"
+            sha256 "$saver_sha"
+
+            url "https://github.com/${GITHUB_REPOSITORY}/releases/download/v#{version}/Taktlicht-macos-appex-arm64-#{version}.app.zip"
+            name "Taktlicht (App + Screen Saver)"
+            desc "Minimalist OLED-first real-time music visualizer and macOS Screen Saver"
+            homepage "https://github.com/${GITHUB_REPOSITORY}"
+
+            conflicts_with cask: "taktlicht"
+            depends_on macos: ">= :sonoma"
+            depends_on arch: :arm64
+
+            app "Taktlicht.app"
+
+            # The app and embedded .appex are ad-hoc signed, so macOS would refuse a quarantined copy.
+            preflight_steps do
+              run "/usr/bin/xattr",
+                  args: ["-dr", "com.apple.quarantine", "{{staged_path}}/Taktlicht.app"]
+            end
+
+            zap trash: [
+              "~/Library/Application Support/taktlicht",
+              "~/Library/Containers/dev.taktlicht.app.saver",
+              "~/Library/LaunchAgents/dev.taktlicht.audio-bridge.plist",
+              "~/Library/Preferences/dev.taktlicht.app.plist",
+            ]
+
+            caveats <<~EOS
+              Open Taktlicht.app once to register the Screen Saver extension and grant
+              System Audio Recording permission:
+                open -a Taktlicht
+
+              Then select Taktlicht in System Settings > Screen Saver (or Wallpaper > Screen Saver).
+              After an upgrade, run:
+                killall WallpaperAgent
+
+              To visualize live system audio inside the sandboxed Screen Saver, run the audio bridge:
+                /Applications/Taktlicht.app/Contents/MacOS/taktlicht --audio-bridge
+            EOS
+          end
+          EOF
+
+          cd tap
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Casks already up to date"
+            exit 0
+          fi
+          git add Casks/taktlicht.rb Casks/taktlicht-screensaver.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update taktlicht to $v"
+          git push
