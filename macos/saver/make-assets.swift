@@ -1,77 +1,40 @@
 import AppKit
 import Foundation
 
-/// Generates Taktlicht's OLED-black vertical squircle VU app icon (`AppIcon.icns`) and
-/// System Settings Screen Saver picker thumbnails (`thumbnail.png`, `thumbnail@2x.png`).
-/// Usage: make-assets <output-dir>
+/// Generates Taktlicht's macOS app icon (`AppIcon.icns`) and System Settings Screen Saver picker
+/// thumbnails (`thumbnail.png`, `thumbnail@2x.png`) from the canonical `assets/icon.png` artwork.
+/// Usage: make-assets <output-dir> [source-icon-png]
 
 guard CommandLine.arguments.count >= 2 else {
-    fputs("Usage: make-assets <output-dir>\n", stderr)
+    fputs("Usage: make-assets <output-dir> [source-icon-png]\n", stderr)
     exit(1)
 }
 let outDir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+let sourcePath = CommandLine.arguments.count >= 3 ? CommandLine.arguments[2] : "assets/icon.png"
 
-func drawOledVu(in ctx: CGContext, width: CGFloat, height: CGFloat, roundedMask: Bool) {
-    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-    if roundedMask {
-        let r = min(width, height) * 0.225
-        let path = CGPath(roundedRect: CGRect(x: 0, y: 0, width: width, height: height), cornerWidth: r, cornerHeight: r, transform: nil)
-        ctx.addPath(path)
-        ctx.clip()
-    }
-    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-
-    let levels: [Int] = roundedMask ? [6, 10, 12, 9, 11, 7] : [7, 11, 14, 16, 13, 10, 15, 12, 8, 6, 9, 5]
-    let segs = roundedMask ? 13 : 17
-    let padX = width * (roundedMask ? 0.14 : 0.08)
-    let padY = height * (roundedMask ? 0.15 : 0.12)
-    let uw = width - padX * 2
-    let uh = height - padY * 2
-    let colGap = max(2.0, uw * 0.03)
-    let colW = (uw - colGap * CGFloat(levels.count - 1)) / CGFloat(levels.count)
-    let segGap = max(1.5, uh * 0.025)
-    let segH = (uh - segGap * CGFloat(segs - 1)) / CGFloat(segs)
-    let rad = min(colW * 0.34, segH * 0.42)
-
-    let green = CGColor(red: 0.114, green: 0.725, blue: 0.329, alpha: 1)
-    let amber = CGColor(red: 0.918, green: 0.702, blue: 0.031, alpha: 1)
-    let red = CGColor(red: 0.937, green: 0.267, blue: 0.267, alpha: 1)
-
-    for (b, lit) in levels.enumerated() {
-        let x = padX + CGFloat(b) * (colW + colGap)
-        let peak = min(segs - 1, lit + 1)
-        for s in 0..<segs {
-            let isLit = s < lit
-            let isPeak = s == peak
-            if !isLit && !isPeak { continue }
-            let y = padY + CGFloat(s) * (segH + segGap)
-            let norm = CGFloat(s) / CGFloat(segs)
-            let color = norm >= 21.0 / 24.0 ? red : (norm >= 16.0 / 24.0 ? amber : green)
-            ctx.setFillColor(color)
-            ctx.setAlpha(isPeak ? 0.88 : 1.0)
-            let p = CGPath(roundedRect: CGRect(x: x, y: y, width: colW, height: segH), cornerWidth: rad, cornerHeight: rad, transform: nil)
-            ctx.addPath(p)
-            ctx.fillPath()
-        }
-    }
-    ctx.setAlpha(1.0)
+guard let sourceImage = NSImage(contentsOfFile: sourcePath),
+      let sourceCG = sourceImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    fputs("Error: could not load source icon at \(sourcePath)\n", stderr)
+    exit(1)
 }
 
-func savePNG(width: Int, height: Int, roundedMask: Bool, to url: URL) throws {
+try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+func saveIconPNG(size: Int, to url: URL) throws {
     let cs = CGColorSpaceCreateDeviceRGB()
     guard let ctx = CGContext(
         data: nil,
-        width: width,
-        height: height,
+        width: size,
+        height: size,
         bitsPerComponent: 8,
-        bytesPerRow: width * 4,
+        bytesPerRow: size * 4,
         space: cs,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else {
         throw NSError(domain: "TaktlichtAssets", code: 1)
     }
-    drawOledVu(in: ctx, width: CGFloat(width), height: CGFloat(height), roundedMask: roundedMask)
+    ctx.interpolationQuality = .high
+    ctx.draw(sourceCG, in: CGRect(x: 0, y: 0, width: size, height: size))
     guard let cgImage = ctx.makeImage() else {
         throw NSError(domain: "TaktlichtAssets", code: 2)
     }
@@ -82,9 +45,42 @@ func savePNG(width: Int, height: Int, roundedMask: Bool, to url: URL) throws {
     try data.write(to: url)
 }
 
+func saveThumbnailPNG(width: Int, height: Int, to url: URL) throws {
+    let cs = CGColorSpaceCreateDeviceRGB()
+    guard let ctx = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+        throw NSError(domain: "TaktlichtAssets", code: 4)
+    }
+    // Pure #000000 OLED background with centered Taktlicht icon
+    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+    let side = CGFloat(min(width, height)) * 0.92
+    let x = (CGFloat(width) - side) * 0.5
+    let y = (CGFloat(height) - side) * 0.5
+    ctx.interpolationQuality = .high
+    ctx.draw(sourceCG, in: CGRect(x: x, y: y, width: side, height: side))
+
+    guard let cgImage = ctx.makeImage() else {
+        throw NSError(domain: "TaktlichtAssets", code: 5)
+    }
+    let rep = NSBitmapImageRep(cgImage: cgImage)
+    guard let data = rep.representation(using: .png, properties: [:]) else {
+        throw NSError(domain: "TaktlichtAssets", code: 6)
+    }
+    try data.write(to: url)
+}
+
 // 1) Picker thumbnails for System Settings -> Screen Saver
-try savePNG(width: 180, height: 116, roundedMask: false, to: outDir.appendingPathComponent("thumbnail.png"))
-try savePNG(width: 360, height: 232, roundedMask: false, to: outDir.appendingPathComponent("thumbnail@2x.png"))
+try saveThumbnailPNG(width: 180, height: 116, to: outDir.appendingPathComponent("thumbnail.png"))
+try saveThumbnailPNG(width: 360, height: 232, to: outDir.appendingPathComponent("thumbnail@2x.png"))
 
 // 2) AppIcon.iconset -> AppIcon.icns
 let iconset = outDir.appendingPathComponent("AppIcon.iconset", isDirectory: true)
@@ -104,7 +100,7 @@ let iconSpecs: [(String, Int)] = [
     ("icon_512x512@2x.png", 1024),
 ]
 for (name, px) in iconSpecs {
-    try savePNG(width: px, height: px, roundedMask: true, to: iconset.appendingPathComponent(name))
+    try saveIconPNG(size: px, to: iconset.appendingPathComponent(name))
 }
 
 let iconutil = Process()

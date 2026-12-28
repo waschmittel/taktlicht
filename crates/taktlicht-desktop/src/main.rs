@@ -27,7 +27,19 @@ use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{Fullscreen, Icon, Window, WindowId};
+
+const WINDOW_ICON_RGBA: &[u8] = include_bytes!("../assets/icon_64.rgba");
+const WINDOW_ICON_SIZE: u32 = 64;
+
+fn load_window_icon() -> Option<Icon> {
+    Icon::from_rgba(
+        WINDOW_ICON_RGBA.to_vec(),
+        WINDOW_ICON_SIZE,
+        WINDOW_ICON_SIZE,
+    )
+    .ok()
+}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -322,6 +334,7 @@ impl ApplicationHandler for TaktlichtApp {
             })
             .with_inner_size(initial_size)
             .with_resizable(!self.config_only_mode)
+            .with_window_icon(load_window_icon())
             .with_fullscreen(if self.start_fullscreen {
                 Some(Fullscreen::Borderless(None))
             } else {
@@ -797,6 +810,11 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_window_icon_loads_cleanly() {
+        assert!(load_window_icon().is_some());
+    }
 
     #[test]
     fn normalizes_windows_scr_flags() {

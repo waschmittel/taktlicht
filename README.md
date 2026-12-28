@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" width="128" height="128" alt="Taktlicht icon" />
+</p>
+
 # Taktlicht
 
 **Taktlicht** (*German: beat + light*) is a minimalist real-time music visualizer and screensaver for **macOS, Windows, Linux, and Android**—featuring 25 beat-reactive and clock displays rendered smoothly at 60–120+ fps on OLED-friendly pure black.

@@ -76,7 +76,7 @@ swiftc -O -warnings-as-errors \
   -module-cache-path /tmp/swift-module-cache \
   macos/saver/make-assets.swift -o "$ASSET_TMP/make-assets" \
   -framework AppKit -framework Foundation
-"$ASSET_TMP/make-assets" "$ASSET_TMP"
+"$ASSET_TMP/make-assets" "$ASSET_TMP" "$ROOT_DIR/assets/icon.png"
 
 if [[ "$STANDALONE_ONLY" -eq 0 ]]; then
   mkdir -p "$APPEX_DIR/Contents/MacOS" "$APPEX_DIR/Contents/Resources"
