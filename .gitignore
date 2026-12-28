@@ -11,3 +11,4 @@ android/local.properties
 android/app/build/
 android/app/.cxx/
 android/app/src/main/jniLibs/
+demo/
