@@ -179,14 +179,19 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Install Android SDK components (API 35, CMake 3.22.1, NDK)
+      - name: Install Android SDK components (API 35, CMake 3.22.1)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
-            "cmake;3.22.1" \
-            "ndk;27.2.12479018" >/dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+            "cmake;3.22.1" >/dev/null
+          ndk_dir="${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-}}"
+          if [[ -z "$ndk_dir" || ! -d "$ndk_dir" ]]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null
+            ndk_dir="$ANDROID_HOME/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK_HOME=$ndk_dir" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk_dir" >> "$GITHUB_ENV"
 
       - name: Install Android Rust targets & cargo-ndk
         run: |
