@@ -112,7 +112,9 @@ final class TaktlichtSaverView: ScreenSaverView {
         let pal = UInt32(max(0, d.integer(forKey: TaktlichtSettings.Key.palette)))
         let disp = UInt32(max(0, d.integer(forKey: TaktlichtSettings.Key.display)))
         let groove = UInt32(max(0, d.integer(forKey: TaktlichtSettings.Key.groove)))
-        let cycle = UInt64(max(0, d.integer(forKey: TaktlichtSettings.Key.autoCycle)))
+        let bands = UInt32(TaktlichtSettings.loadVuBands(from: d))
+        let cycleMins = UInt32(TaktlichtSettings.loadAutoCycleMinutes(from: d))
+        let cycleMask = TaktlichtSettings.loadCycleMask(from: d)
         audioMode = TaktlichtSettings.AudioMode(rawValue: d.integer(forKey: TaktlichtSettings.Key.audioMode))
             ?? .liveWithDemoFallback
 
@@ -121,7 +123,9 @@ final class TaktlichtSaverView: ScreenSaverView {
         taktlicht_engine_set_palette(engine, pal)
         taktlicht_engine_set_display(engine, disp)
         taktlicht_engine_set_groove(engine, groove)
-        taktlicht_engine_set_auto_cycle_secs(engine, cycle)
+        taktlicht_engine_set_vu_bands(engine, bands)
+        taktlicht_engine_set_auto_cycle_minutes(engine, cycleMins)
+        taktlicht_engine_set_cycle_mask(engine, cycleMask)
         taktlicht_engine_set_demo_mode(engine, audioMode == .demoOnly)
     }
 

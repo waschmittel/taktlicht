@@ -172,6 +172,68 @@ impl VisualizerId {
         Self::V52AuroraCurtainClock,
     ];
 
+    /// Bitmask with all 25 visualizers enabled (`0x01FF_FFFF`).
+    pub const ALL_MASK: u32 = (1u32 << Self::ALL.len()) - 1;
+
+    /// Bitmask containing only the 10 clock visualizers.
+    pub const CLOCKS_MASK: u32 = {
+        let mut mask = 0u32;
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            if Self::ALL[i].is_clock() {
+                mask |= 1u32 << i;
+            }
+            i += 1;
+        }
+        mask
+    };
+
+    /// Bitmask containing only the 15 non-clock audio visualizers.
+    pub const AUDIO_ONLY_MASK: u32 = Self::ALL_MASK & !Self::CLOCKS_MASK;
+
+    pub const fn is_clock(self) -> bool {
+        matches!(
+            self,
+            Self::V30AmbientClockHalo
+                | Self::V38PerimeterFrameClock
+                | Self::V44BeatClockHiresVu
+                | Self::V45SquircleVuFloatingClock
+                | Self::V46SquircleMatrixClock
+                | Self::V47AnalogBraunBeatClock
+                | Self::V49HorizonMirrorClock
+                | Self::V50StereoPillarsClock
+                | Self::V51CornerClockParallax
+                | Self::V52AuroraCurtainClock
+        )
+    }
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|&v| v == self).unwrap_or(0)
+    }
+
+    pub fn bit(self) -> u32 {
+        1u32 << self.index()
+    }
+
+    /// Normalizes a raw cycle bitmask, falling back to `ALL_MASK` when zero bits are valid.
+    pub const fn normalize_mask(mask: u32) -> u32 {
+        let valid = mask & Self::ALL_MASK;
+        if valid == 0 { Self::ALL_MASK } else { valid }
+    }
+
+    /// Builds a normalized cycle bitmask from an explicit list of enabled visualizers.
+    /// An empty list means "all visualizers enabled".
+    pub fn mask_from_list(list: &[VisualizerId]) -> u32 {
+        if list.is_empty() {
+            return Self::ALL_MASK;
+        }
+        let mut mask = 0u32;
+        for &id in list {
+            mask |= id.bit();
+        }
+        Self::normalize_mask(mask)
+    }
+
     pub const fn code(self) -> &'static str {
         match self {
             Self::V00VerticalSquircleVu => "00",
@@ -263,13 +325,40 @@ impl VisualizerId {
     }
 
     pub fn next(self) -> Self {
-        let idx = Self::ALL.iter().position(|&v| v == self).unwrap_or(0);
+        let idx = self.index();
         Self::ALL[(idx + 1) % Self::ALL.len()]
     }
 
     pub fn prev(self) -> Self {
-        let idx = Self::ALL.iter().position(|&v| v == self).unwrap_or(0);
+        let idx = self.index();
         Self::ALL[(idx + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+
+    /// Advances to the next enabled visualizer in `mask`, wrapping around `VisualizerId::ALL`.
+    /// Empty masks fall back to `ALL_MASK`. If only one visualizer is enabled, returns it.
+    pub fn next_in_mask(self, mask: u32) -> Self {
+        let valid = Self::normalize_mask(mask);
+        let start = self.index();
+        for offset in 1..=Self::ALL.len() {
+            let idx = (start + offset) % Self::ALL.len();
+            if (valid & (1u32 << idx)) != 0 {
+                return Self::ALL[idx];
+            }
+        }
+        self
+    }
+
+    /// Steps backward to the previous enabled visualizer in `mask`, wrapping around `VisualizerId::ALL`.
+    pub fn prev_in_mask(self, mask: u32) -> Self {
+        let valid = Self::normalize_mask(mask);
+        let start = self.index();
+        for offset in 1..=Self::ALL.len() {
+            let idx = (start + Self::ALL.len() - offset) % Self::ALL.len();
+            if (valid & (1u32 << idx)) != 0 {
+                return Self::ALL[idx];
+            }
+        }
+        self
     }
 }
 
@@ -306,5 +395,58 @@ mod tests {
         for mode in DisplayMode::ALL {
             assert_eq!(mode.as_str().parse::<DisplayMode>().unwrap(), mode);
         }
+    }
+
+    #[test]
+    fn cycle_mask_steps_only_through_enabled_visualizers() {
+        assert_eq!(VisualizerId::ALL_MASK.count_ones(), 25);
+        assert_eq!(VisualizerId::CLOCKS_MASK.count_ones(), 10);
+        assert_eq!(VisualizerId::AUDIO_ONLY_MASK.count_ones(), 15);
+
+        let subset = [
+            VisualizerId::V00VerticalSquircleVu,
+            VisualizerId::V38PerimeterFrameClock,
+            VisualizerId::V47AnalogBraunBeatClock,
+        ];
+        let mask = VisualizerId::mask_from_list(&subset);
+        assert_eq!(
+            VisualizerId::V00VerticalSquircleVu.next_in_mask(mask),
+            VisualizerId::V38PerimeterFrameClock
+        );
+        assert_eq!(
+            VisualizerId::V38PerimeterFrameClock.next_in_mask(mask),
+            VisualizerId::V47AnalogBraunBeatClock
+        );
+        assert_eq!(
+            VisualizerId::V47AnalogBraunBeatClock.next_in_mask(mask),
+            VisualizerId::V00VerticalSquircleVu
+        );
+        assert_eq!(
+            VisualizerId::V00VerticalSquircleVu.prev_in_mask(mask),
+            VisualizerId::V47AnalogBraunBeatClock
+        );
+
+        // Starting outside the subset still lands on the next enabled visualizer
+        assert_eq!(
+            VisualizerId::V07HairlineNeedleForest.next_in_mask(mask),
+            VisualizerId::V38PerimeterFrameClock
+        );
+
+        // Empty mask falls back to all 25
+        assert_eq!(
+            VisualizerId::V00VerticalSquircleVu.next_in_mask(0),
+            VisualizerId::V01FloatingPeakDots
+        );
+
+        // Single-visualizer mask stays on that visualizer
+        let single = VisualizerId::V46SquircleMatrixClock.bit();
+        assert_eq!(
+            VisualizerId::V00VerticalSquircleVu.next_in_mask(single),
+            VisualizerId::V46SquircleMatrixClock
+        );
+        assert_eq!(
+            VisualizerId::V46SquircleMatrixClock.next_in_mask(single),
+            VisualizerId::V46SquircleMatrixClock
+        );
     }
 }

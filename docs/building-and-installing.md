@@ -116,6 +116,8 @@ If you only want Taktlicht as a regular desktop/fullscreen visualizer app (witho
 ```
 Or simply drag `target/release/Taktlicht.app` into `/Applications`.
 - Launch **Taktlicht** from `/Applications` or Spotlight.
+- Move the mouse at any time to display the keyboard shortcuts bar for **3 seconds**.
+- Press **`O`**, **`,`**, or **`Cmd+,`** to open the full Configuration Dialog (visualizer, palette, display mode, audio source, `#00` VU bands, auto-cycle interval in minutes, and visualizer cycle checklist).
 - Press **`F`** to toggle borderless fullscreen, **`←`/`→`** to switch visualizers, **`C`** for color schemes, **`D`** for display emulations, and **`M`** for live audio vs. demo mode.
 
 ### 3. Install Standalone App + Native Screen Saver (`TaktlichtSaver.appex`)
@@ -131,7 +133,7 @@ Or simply drag `target/release/Taktlicht.app` into `/Applications`.
 Then enable it in macOS Settings:
 1. Open **System Settings → Wallpaper → Screen Saver** (macOS 26) or **System Settings → Screen Saver** (macOS 14–15).
 2. Select **Taktlicht**.
-3. Click **Options…** to configure Visualizer, Color Scheme, Display Mode, Audio Source (`Live Audio Bridge` or `Demo Synthesizer`), Demo Groove, and Auto-Cycle.
+3. Click **Options…** to configure Visualizer, Color Scheme, Display Mode, Audio Source (`Live Audio Bridge` or `Demo Synthesizer`), Demo Groove, `#00` VU Bands, Auto-Cycle interval in **minutes** (or Off), and the **Visualizers to Cycle Through** checklist.
 
 ### 4. Granting Live System Audio Permission (First Run)
 macOS requires explicit **System Audio Recording Only** permission for Core Audio Process Tap (`taktlicht_tap`):
@@ -191,7 +193,7 @@ Run `target\release\taktlicht.exe` directly (or copy it anywhere on your machine
 - **System-wide install:** From an **Administrator** PowerShell, copy `Taktlicht.scr` to `C:\Windows\System32\Taktlicht.scr`, then select **Taktlicht** in **Screen Saver Settings**.
 - **Current `.scr` flag behavior:**
   - `/s` launches borderless fullscreen screensaver mode (hides cursor, exits on key press, click, or mouse movement `> 6 px` after a `500 ms` grace period).
-  - `/c` prints the path to `config.toml` so you can customize defaults (a dedicated native Win32 settings dialog is not yet implemented; alternatively, launch `taktlicht.exe`, pick your visualizer/palette/display with keyboard shortcuts, and your selections are automatically saved to `config.toml` and picked up by `Taktlicht.scr`).
+  - `/c` opens Taktlicht's graphical **Configuration Dialog** (`--config`) covering all options (visualizer, palette, display mode, audio source, demo groove, `#00` VU bands, auto-cycle interval in minutes, and which visualizers to include/omit when cycling) and saves directly to `config.toml`.
   - `/p <HWND>` currently launches normally rather than embedding into the small Win32 Screen Saver preview monitor box.
 
 ---

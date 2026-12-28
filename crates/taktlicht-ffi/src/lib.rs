@@ -29,6 +29,7 @@ pub struct TaktlichtEngine {
     groove: GrooveKind,
     demo_mode: bool,
     auto_cycle_secs: u64,
+    cycle_mask: u32,
     cycle_elapsed: f32,
     vu_bands: usize,
 }
@@ -102,6 +103,7 @@ impl TaktlichtEngine {
             groove: GrooveKind::default(),
             demo_mode: false,
             auto_cycle_secs: 0,
+            cycle_mask: VisualizerId::ALL_MASK,
             cycle_elapsed: 0.0,
             vu_bands: 24,
         })
@@ -126,8 +128,11 @@ impl TaktlichtEngine {
             self.cycle_elapsed += step_dt;
             if self.cycle_elapsed >= self.auto_cycle_secs as f32 {
                 self.cycle_elapsed = 0.0;
-                self.visualizer = self.visualizer.next();
-                self.renderer.reset_trails();
+                let next = self.visualizer.next_in_mask(self.cycle_mask);
+                if next != self.visualizer {
+                    self.visualizer = next;
+                    self.renderer.reset_trails();
+                }
             }
         }
 
@@ -218,6 +223,28 @@ pub extern "C" fn taktlicht_visualizer_name(index: u32) -> *const c_char {
         })
     });
     cstr_ptr(list, index)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn taktlicht_visualizer_is_clock(index: u32) -> bool {
+    VisualizerId::ALL
+        .get(index as usize)
+        .is_some_and(|v| v.is_clock())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn taktlicht_visualizer_all_mask() -> u32 {
+    VisualizerId::ALL_MASK
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn taktlicht_visualizer_clocks_mask() -> u32 {
+    VisualizerId::CLOCKS_MASK
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn taktlicht_visualizer_audio_only_mask() -> u32 {
+    VisualizerId::AUDIO_ONLY_MASK
 }
 
 #[unsafe(no_mangle)]
@@ -446,9 +473,35 @@ pub unsafe extern "C" fn taktlicht_engine_set_auto_cycle_secs(
     engine: *mut TaktlichtEngine,
     secs: u64,
 ) {
-    if let Some(eng) = unsafe { engine.as_mut() } {
+    if let Some(eng) = unsafe { engine.as_mut() }
+        && eng.auto_cycle_secs != secs
+    {
         eng.auto_cycle_secs = secs;
         eng.cycle_elapsed = 0.0;
+    }
+}
+
+/// Sets auto-cycle interval in minutes (`0` disables auto-cycling).
+///
+/// # Safety
+/// `engine` must be null or a valid live `TaktlichtEngine*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taktlicht_engine_set_auto_cycle_minutes(
+    engine: *mut TaktlichtEngine,
+    minutes: u32,
+) {
+    unsafe { taktlicht_engine_set_auto_cycle_secs(engine, u64::from(minutes) * 60) };
+}
+
+/// Sets the bitmask of visualizers included when auto-cycling (bit `i` = catalog index `i`).
+/// Passing `0` falls back to all 25 visualizers.
+///
+/// # Safety
+/// `engine` must be null or a valid live `TaktlichtEngine*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taktlicht_engine_set_cycle_mask(engine: *mut TaktlichtEngine, mask: u32) {
+    if let Some(eng) = unsafe { engine.as_mut() } {
+        eng.cycle_mask = VisualizerId::normalize_mask(mask);
     }
 }
 
@@ -529,6 +582,12 @@ mod tests {
         assert_eq!(taktlicht_display_count(), 4);
         assert_eq!(taktlicht_groove_count(), 4);
 
+        assert_eq!(taktlicht_visualizer_all_mask(), VisualizerId::ALL_MASK);
+        assert_eq!(taktlicht_visualizer_clocks_mask().count_ones(), 10);
+        assert_eq!(taktlicht_visualizer_audio_only_mask().count_ones(), 15);
+        assert!(!taktlicht_visualizer_is_clock(0));
+        assert!(!taktlicht_visualizer_is_clock(999));
+
         for i in 0..taktlicht_visualizer_count() {
             let code = read_cstr(taktlicht_visualizer_code(i)).expect("code");
             let name = read_cstr(taktlicht_visualizer_name(i)).expect("name");
@@ -551,6 +610,8 @@ mod tests {
             taktlicht_engine_set_groove(ptr::null_mut(), 0);
             taktlicht_engine_set_demo_mode(ptr::null_mut(), true);
             taktlicht_engine_set_auto_cycle_secs(ptr::null_mut(), 30);
+            taktlicht_engine_set_auto_cycle_minutes(ptr::null_mut(), 5);
+            taktlicht_engine_set_cycle_mask(ptr::null_mut(), VisualizerId::CLOCKS_MASK);
             taktlicht_engine_set_vu_bands(ptr::null_mut(), 24);
             taktlicht_engine_push_pcm(ptr::null_mut(), ptr::null(), 0, 2, 48_000);
             assert!(!taktlicht_engine_render_frame(

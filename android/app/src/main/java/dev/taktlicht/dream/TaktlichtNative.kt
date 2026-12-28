@@ -28,8 +28,10 @@ object TaktlichtNative {
         palette: Int,
         display: Int,
         groove: Int,
+        vuBands: Int,
         demoMode: Boolean,
-        autoCycleSecs: Long,
+        autoCycleMinutes: Int,
+        cycleMask: Int,
     )
 
     @JvmStatic
@@ -51,11 +53,32 @@ object TaktlichtNative {
     external fun nativeVisualizerCount(): Int
 
     @JvmStatic
+    external fun nativeVisualizerName(index: Int): String
+
+    @JvmStatic
     external fun nativePaletteCount(): Int
+
+    @JvmStatic
+    external fun nativePaletteName(index: Int): String
 
     @JvmStatic
     external fun nativeDisplayCount(): Int
 
     @JvmStatic
+    external fun nativeDisplayName(index: Int): String
+
+    @JvmStatic
     external fun nativeGrooveCount(): Int
+
+    @JvmStatic
+    external fun nativeGrooveName(index: Int): String
+
+    @JvmStatic
+    external fun nativeAllVisualizersMask(): Int
+
+    @JvmStatic
+    external fun nativeClocksMask(): Int
+
+    @JvmStatic
+    external fun nativeAudioOnlyMask(): Int
 }

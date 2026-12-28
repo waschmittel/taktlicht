@@ -115,8 +115,10 @@ class TaktlichtSurfaceController(
             palette = config.palette,
             display = config.display,
             groove = config.groove,
+            vuBands = config.vuBands,
             demoMode = demoActive,
-            autoCycleSecs = config.autoCycleSecs,
+            autoCycleMinutes = config.autoCycleMinutes,
+            cycleMask = config.cycleMask,
         )
     }
 

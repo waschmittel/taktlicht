@@ -1,0 +1,618 @@
+//! OLED-friendly `egui` overlay for the desktop runner:
+//! 1. 3-second mouse-move keyboard shortcuts HUD in standalone mode (zero GPU cost when hidden).
+//! 2. Full Configuration Dialog (standalone shortcut `,` / `O` / `Cmd+,` and Windows `/c` / `--config`).
+
+use crate::config::{AppConfig, MAX_AUTO_CYCLE_MINUTES};
+use egui::{Color32, CornerRadius, Margin, RichText, Stroke};
+use std::time::{Duration, Instant};
+use taktlicht_dsp::GrooveKind;
+use taktlicht_render::{DisplayMode, PaletteId, VisualizerId};
+use winit::event::WindowEvent;
+use winit::window::Window;
+
+/// Total duration the keyboard shortcuts HUD stays visible after mouse movement.
+pub const SHORTCUT_HUD_DURATION: Duration = Duration::from_secs(3);
+/// Smooth fade-out window at the end of `SHORTCUT_HUD_DURATION`.
+const SHORTCUT_HUD_FADE_SECS: f32 = 0.45;
+
+/// Actions returned from rendering the overlay back to `TaktlichtApp`.
+#[derive(Debug, Default)]
+pub struct OverlayActions {
+    pub config_changed: bool,
+    pub audio_mode_changed: bool,
+    pub reset_trails: bool,
+    pub close_dialog: bool,
+    pub exit_app: bool,
+}
+
+/// Computes smooth opacity (`0.0..=1.0`) for the 3-second mouse-move shortcuts HUD.
+pub fn hud_opacity(remaining: Duration) -> f32 {
+    let rem = remaining.as_secs_f32();
+    if rem <= 0.0 {
+        0.0
+    } else if rem >= SHORTCUT_HUD_FADE_SECS {
+        1.0
+    } else {
+        (rem / SHORTCUT_HUD_FADE_SECS).clamp(0.0, 1.0)
+    }
+}
+
+pub struct DesktopOverlay {
+    ctx: egui::Context,
+    winit_state: egui_winit::State,
+    renderer: egui_wgpu::Renderer,
+    hud_visible_until: Option<Instant>,
+    pub dialog_open: bool,
+    pub config_only_mode: bool,
+}
+
+impl DesktopOverlay {
+    pub fn new(
+        window: &Window,
+        device: &wgpu::Device,
+        surface_format: wgpu::TextureFormat,
+        config_only_mode: bool,
+    ) -> Self {
+        let ctx = egui::Context::default();
+        configure_oled_style(&ctx);
+
+        let viewport_id = ctx.viewport_id();
+        let winit_state = egui_winit::State::new(
+            ctx.clone(),
+            viewport_id,
+            window,
+            Some(window.scale_factor() as f32),
+            None,
+            None,
+        );
+        let renderer = egui_wgpu::Renderer::new(device, surface_format, None, 1, false);
+
+        Self {
+            ctx,
+            winit_state,
+            renderer,
+            hud_visible_until: None,
+            dialog_open: config_only_mode,
+            config_only_mode,
+        }
+    }
+
+    pub fn notify_mouse_moved(&mut self, now: Instant) {
+        if !self.config_only_mode {
+            self.hud_visible_until = Some(now + SHORTCUT_HUD_DURATION);
+        }
+    }
+
+    pub fn toggle_dialog(&mut self) {
+        if self.config_only_mode {
+            return;
+        }
+        self.dialog_open = !self.dialog_open;
+        if self.dialog_open {
+            self.hud_visible_until = None;
+        }
+    }
+
+    pub fn hud_remaining(&self, now: Instant) -> Option<Duration> {
+        let until = self.hud_visible_until?;
+        until.checked_duration_since(now)
+    }
+
+    /// Returns `true` only when the shortcuts HUD or Configuration Dialog needs to be drawn.
+    /// When `false`, the main render loop performs zero `egui` work and preserves exact `#000000`.
+    pub fn is_visible(&self, now: Instant) -> bool {
+        self.dialog_open || self.hud_remaining(now).is_some()
+    }
+
+    /// Feeds winit events into `egui` when the configuration dialog is open.
+    /// Returns `true` if `egui` consumed the event.
+    pub fn on_window_event(&mut self, window: &Window, event: &WindowEvent) -> bool {
+        if !self.dialog_open {
+            return false;
+        }
+        let resp = self.winit_state.on_window_event(window, event);
+        resp.consumed
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(
+        &mut self,
+        window: &Window,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target_view: &wgpu::TextureView,
+        phys_w: u32,
+        phys_h: u32,
+        now: Instant,
+        cfg: &mut AppConfig,
+        demo_mode: &mut bool,
+    ) -> OverlayActions {
+        let hud_rem = self.hud_remaining(now);
+        if hud_rem.is_none() {
+            self.hud_visible_until = None;
+        }
+        if !self.dialog_open && hud_rem.is_none() {
+            return OverlayActions::default();
+        }
+
+        let mut actions = OverlayActions::default();
+        let raw_input = self.winit_state.take_egui_input(window);
+        let full_output = self.ctx.run(raw_input, |ctx| {
+            if self.dialog_open {
+                draw_config_dialog(ctx, self.config_only_mode, cfg, demo_mode, &mut actions);
+            } else if let Some(rem) = hud_rem {
+                let alpha = hud_opacity(rem);
+                if alpha > 0.01 {
+                    draw_shortcuts_hud(ctx, cfg, *demo_mode, alpha);
+                }
+            }
+        });
+
+        self.winit_state
+            .handle_platform_output(window, full_output.platform_output);
+
+        let scale = window.scale_factor() as f32;
+        let screen_desc = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [phys_w.max(1), phys_h.max(1)],
+            pixels_per_point: scale.max(0.5),
+        };
+
+        let tris = self.ctx.tessellate(full_output.shapes, scale);
+        for (id, delta) in &full_output.textures_delta.set {
+            self.renderer.update_texture(device, queue, *id, delta);
+        }
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("taktlicht.overlay"),
+        });
+        self.renderer
+            .update_buffers(device, queue, &mut encoder, &tris, &screen_desc);
+
+        {
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("taktlicht.overlay.pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            let mut pass = pass.forget_lifetime();
+            self.renderer.render(&mut pass, &tris, &screen_desc);
+        }
+
+        queue.submit(std::iter::once(encoder.finish()));
+
+        for id in &full_output.textures_delta.free {
+            self.renderer.free_texture(id);
+        }
+
+        if actions.close_dialog && !self.config_only_mode {
+            self.dialog_open = false;
+        }
+        actions
+    }
+}
+
+fn configure_oled_style(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.window_fill = Color32::from_rgba_unmultiplied(12, 13, 16, 242);
+    visuals.panel_fill = Color32::from_rgba_unmultiplied(10, 11, 14, 246);
+    visuals.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(46, 50, 60));
+    visuals.window_corner_radius = CornerRadius::same(10);
+    visuals.selection.bg_fill = Color32::from_rgb(29, 185, 84);
+    visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    ctx.set_visuals(visuals);
+}
+
+fn draw_shortcuts_hud(ctx: &egui::Context, cfg: &AppConfig, demo_mode: bool, alpha: f32) {
+    let a = |base: u8| ((base as f32) * alpha).round().clamp(0.0, 255.0) as u8;
+
+    let bg = Color32::from_rgba_unmultiplied(10, 11, 14, a(224));
+    let border = Color32::from_rgba_unmultiplied(54, 58, 68, a(230));
+    let key_bg = Color32::from_rgba_unmultiplied(28, 31, 38, a(240));
+    let key_fg = Color32::from_rgba_unmultiplied(238, 242, 248, a(255));
+    let label_fg = Color32::from_rgba_unmultiplied(165, 172, 184, a(255));
+    let title_fg = Color32::from_rgba_unmultiplied(230, 236, 244, a(255));
+
+    let cycle_text = if cfg.auto_cycle_minutes == 0 {
+        "Cycle: Off".to_string()
+    } else {
+        format!(
+            "Cycle: {}m ({}/25)",
+            cfg.auto_cycle_minutes,
+            cfg.enabled_count()
+        )
+    };
+    let audio_text = if demo_mode {
+        format!("Demo: {}", cfg.groove.display_name())
+    } else {
+        "Live Audio".to_string()
+    };
+
+    egui::Area::new(egui::Id::new("taktlicht_shortcuts_hud"))
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(bg)
+                .stroke(Stroke::new(1.0_f32, border))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(16, 10))
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "#{} {}  |  {}  |  {}  |  {}  |  {}",
+                                cfg.visualizer.code(),
+                                cfg.visualizer.display_name(),
+                                cfg.palette.display_name(),
+                                cfg.display.display_name(),
+                                audio_text,
+                                cycle_text
+                            ))
+                            .size(12.0)
+                            .color(title_fg),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(10.0, 4.0);
+                            for (key, desc) in [
+                                ("Left/Right", "Visualizer"),
+                                ("C", "Palette"),
+                                ("D", "Display"),
+                                ("M", "Live/Demo"),
+                                ("G", "Groove"),
+                                ("A", "Auto-Cycle"),
+                                ("F", "Fullscreen"),
+                                ("Space", "Pause"),
+                                ("O / ,", "Config"),
+                                ("Q / Esc", "Quit"),
+                            ] {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    egui::Frame::new()
+                                        .fill(key_bg)
+                                        .stroke(Stroke::new(1.0_f32, border))
+                                        .corner_radius(CornerRadius::same(4))
+                                        .inner_margin(Margin::symmetric(5, 1))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                RichText::new(key)
+                                                    .size(11.0)
+                                                    .strong()
+                                                    .color(key_fg),
+                                            );
+                                        });
+                                    ui.label(RichText::new(desc).size(11.0).color(label_fg));
+                                });
+                            }
+                        });
+                    });
+                });
+        });
+}
+
+fn draw_config_dialog(
+    ctx: &egui::Context,
+    config_only_mode: bool,
+    cfg: &mut AppConfig,
+    demo_mode: &mut bool,
+    actions: &mut OverlayActions,
+) {
+    let content = |ui: &mut egui::Ui,
+                   cfg: &mut AppConfig,
+                   demo_mode: &mut bool,
+                   actions: &mut OverlayActions| {
+        ui.heading("Taktlicht Configuration");
+        ui.label(
+            RichText::new(
+                "Configure visualizers, color scheme, display emulation, audio source, and cycle schedule.",
+            )
+            .size(12.0)
+            .color(Color32::from_rgb(155, 162, 175)),
+        );
+        ui.add_space(8.0);
+
+        egui::Grid::new("taktlicht_cfg_grid")
+            .num_columns(2)
+            .spacing([14.0, 8.0])
+            .min_col_width(135.0)
+            .show(ui, |ui| {
+                // Visualizer
+                ui.label("Visualizer");
+                let cur_vis_label = format!(
+                    "#{} {}",
+                    cfg.visualizer.code(),
+                    cfg.visualizer.display_name()
+                );
+                egui::ComboBox::from_id_salt("cfg_visualizer")
+                    .width(310.0)
+                    .selected_text(cur_vis_label)
+                    .show_ui(ui, |ui| {
+                        for v in VisualizerId::ALL {
+                            let label = format!("#{} {}", v.code(), v.display_name());
+                            if ui.selectable_value(&mut cfg.visualizer, v, label).changed() {
+                                actions.config_changed = true;
+                                actions.reset_trails = true;
+                            }
+                        }
+                    });
+                ui.end_row();
+
+                // Color Scheme
+                ui.label("Color Scheme");
+                egui::ComboBox::from_id_salt("cfg_palette")
+                    .width(310.0)
+                    .selected_text(cfg.palette.display_name())
+                    .show_ui(ui, |ui| {
+                        for p in PaletteId::ALL {
+                            if ui
+                                .selectable_value(&mut cfg.palette, p, p.display_name())
+                                .changed()
+                            {
+                                actions.config_changed = true;
+                                actions.reset_trails = true;
+                            }
+                        }
+                    });
+                ui.end_row();
+
+                // Display Emulation
+                ui.label("Display Emulation");
+                egui::ComboBox::from_id_salt("cfg_display")
+                    .width(310.0)
+                    .selected_text(cfg.display.display_name())
+                    .show_ui(ui, |ui| {
+                        for d in DisplayMode::ALL {
+                            if ui
+                                .selectable_value(&mut cfg.display, d, d.display_name())
+                                .changed()
+                            {
+                                actions.config_changed = true;
+                            }
+                        }
+                    });
+                ui.end_row();
+
+                // Audio Source
+                ui.label("Audio Source");
+                ui.horizontal(|ui| {
+                    if ui.radio(!*demo_mode, "Live System Audio").clicked() && *demo_mode {
+                        *demo_mode = false;
+                        cfg.demo_mode = false;
+                        actions.config_changed = true;
+                        actions.audio_mode_changed = true;
+                    }
+                    if ui.radio(*demo_mode, "Demo Groove").clicked() && !*demo_mode {
+                        *demo_mode = true;
+                        cfg.demo_mode = true;
+                        actions.config_changed = true;
+                        actions.audio_mode_changed = true;
+                    }
+                });
+                ui.end_row();
+
+                // Demo Groove
+                ui.label("Demo Groove");
+                egui::ComboBox::from_id_salt("cfg_groove")
+                    .width(310.0)
+                    .selected_text(cfg.groove.display_name())
+                    .show_ui(ui, |ui| {
+                        for g in GrooveKind::ALL {
+                            if ui
+                                .selectable_value(&mut cfg.groove, g, g.display_name())
+                                .changed()
+                            {
+                                actions.config_changed = true;
+                            }
+                        }
+                    });
+                ui.end_row();
+
+                // #00 VU Bands
+                ui.label("#00 VU Bands");
+                if ui
+                    .add(egui::Slider::new(&mut cfg.vu_bands, 8..=48).suffix(" bands"))
+                    .changed()
+                {
+                    actions.config_changed = true;
+                }
+                ui.end_row();
+
+                // Auto-Cycle Interval (minutes)
+                ui.label("Auto-Cycle (minutes)");
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        let mut enabled = cfg.auto_cycle_minutes > 0;
+                        if ui.checkbox(&mut enabled, "Enable").changed() {
+                            cfg.auto_cycle_minutes = if enabled { 5 } else { 0 };
+                            actions.config_changed = true;
+                        }
+                        if enabled {
+                            let mut mins = cfg.auto_cycle_minutes.max(1);
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut mins)
+                                        .range(1..=MAX_AUTO_CYCLE_MINUTES)
+                                        .suffix(" min"),
+                                )
+                                .changed()
+                            {
+                                cfg.auto_cycle_minutes = mins;
+                                actions.config_changed = true;
+                            }
+                        } else {
+                            ui.label(
+                                RichText::new("Off (never cycle)")
+                                    .size(12.0)
+                                    .color(Color32::from_rgb(140, 148, 160)),
+                            );
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(5.0, 4.0);
+                        for (label, mins) in [
+                            ("Off", 0u32),
+                            ("1m", 1),
+                            ("2m", 2),
+                            ("5m", 5),
+                            ("10m", 10),
+                            ("15m", 15),
+                            ("30m", 30),
+                            ("60m", 60),
+                        ] {
+                            let selected = cfg.auto_cycle_minutes == mins;
+                            if ui.selectable_label(selected, label).clicked() && !selected {
+                                cfg.auto_cycle_minutes = mins;
+                                actions.config_changed = true;
+                            }
+                        }
+                    });
+                });
+                ui.end_row();
+            });
+
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(6.0);
+
+        // Visualizer Cycle Selection
+        ui.horizontal(|ui| {
+            ui.strong(format!(
+                "Visualizers to Cycle Through ({} / {})",
+                cfg.enabled_count(),
+                VisualizerId::ALL.len()
+            ));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Current Only").clicked() {
+                    cfg.set_cycle_mask(cfg.visualizer.bit());
+                    actions.config_changed = true;
+                }
+                if ui.small_button("Audio Only").clicked() {
+                    cfg.set_cycle_mask(VisualizerId::AUDIO_ONLY_MASK);
+                    actions.config_changed = true;
+                }
+                if ui.small_button("Clocks Only").clicked() {
+                    cfg.set_cycle_mask(VisualizerId::CLOCKS_MASK);
+                    actions.config_changed = true;
+                }
+                if ui.small_button("All").clicked() {
+                    cfg.set_cycle_mask(VisualizerId::ALL_MASK);
+                    actions.config_changed = true;
+                }
+            });
+        });
+        ui.add_space(4.0);
+
+        let categories = [
+            "Core & Spectrum",
+            "Scrolling VU",
+            "Beat & Motion",
+            "Clock Visualizations",
+        ];
+        egui::ScrollArea::vertical()
+            .max_height(215.0)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for cat in categories {
+                    ui.label(
+                        RichText::new(cat)
+                            .size(11.5)
+                            .strong()
+                            .color(Color32::from_rgb(138, 196, 156)),
+                    );
+                    for v in VisualizerId::ALL
+                        .into_iter()
+                        .filter(|v| v.category() == cat)
+                    {
+                        let mut checked = cfg.is_visualizer_enabled(v);
+                        let label = format!("#{} {}", v.code(), v.display_name());
+                        if ui.checkbox(&mut checked, label).changed() {
+                            cfg.set_visualizer_enabled(v, checked);
+                            actions.config_changed = true;
+                        }
+                    }
+                    ui.add_space(4.0);
+                }
+            });
+
+        ui.add_space(8.0);
+        ui.separator();
+        ui.add_space(6.0);
+
+        ui.horizontal(|ui| {
+            if !config_only_mode {
+                ui.label(
+                    RichText::new("Changes apply live and save automatically. Press O, comma, or Esc to close.")
+                        .size(11.0)
+                        .color(Color32::from_rgb(140, 148, 160)),
+                );
+            } else {
+                ui.label(
+                    RichText::new("Settings are saved to config.toml and used by Taktlicht & Screen Saver.")
+                        .size(11.0)
+                        .color(Color32::from_rgb(140, 148, 160)),
+                );
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let btn_label = if config_only_mode {
+                    "Save & Close"
+                } else {
+                    "Done"
+                };
+                if ui.button(btn_label).clicked() {
+                    actions.config_changed = true;
+                    if config_only_mode {
+                        actions.exit_app = true;
+                    } else {
+                        actions.close_dialog = true;
+                    }
+                }
+            });
+        });
+    };
+
+    if config_only_mode {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(10, 11, 14))
+                    .inner_margin(Margin::same(18)),
+            )
+            .show(ctx, |ui| {
+                content(ui, cfg, demo_mode, actions);
+            });
+    } else {
+        egui::Window::new("Taktlicht Settings")
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .fixed_size(egui::vec2(530.0, 560.0))
+            .show(ctx, |ui| {
+                content(ui, cfg, demo_mode, actions);
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_hud_stays_visible_for_three_seconds_and_fades_smoothly() {
+        assert_eq!(SHORTCUT_HUD_DURATION, Duration::from_secs(3));
+        assert_eq!(hud_opacity(Duration::from_secs(3)), 1.0);
+        assert_eq!(hud_opacity(Duration::from_millis(600)), 1.0);
+        let mid = hud_opacity(Duration::from_millis(225));
+        assert!(mid > 0.3 && mid < 0.7, "expected mid-fade alpha, got {mid}");
+        assert_eq!(hud_opacity(Duration::ZERO), 0.0);
+    }
+}

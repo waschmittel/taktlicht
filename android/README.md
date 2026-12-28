@@ -38,13 +38,14 @@ Open `android/` directly in **Android Studio** (it includes `settings.gradle.kts
    - **Swipe left / right:** Next / previous visualizer (all 25)
    - **Single tap:** Next color scheme (all 9)
    - **Double tap:** Cycle display emulation (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`)
-   - **Long press:** Toggle live audio vs. synthetic demo mode
-2. **Screen Saver (`DreamService`):** Go to **Settings → Display → Screen saver** and select **Taktlicht**. It automatically uses your saved visualizer, palette, display mode, and live audio permission.
+   - **Long press:** Open the full **Configuration Dialog** (`TaktlichtSettingsActivity`: visualizer, palette, display mode, audio source, demo groove, `#00` VU bands, auto-cycle minutes, and visualizer cycle checklist)
+2. **Screen Saver (`DreamService`):** Go to **Settings → Display → Screen saver** and select **Taktlicht** (tap the settings gear to open the same Configuration screen). It automatically uses your saved settings and live audio permission.
 
 ## Architecture
 
 - `TaktlichtSurfaceController.kt` — Shared `SurfaceView` + `Choreographer` + `Visualizer(0)` lifecycle used by both `TaktlichtActivity` and `TaktlichtDreamService`.
 - `TaktlichtActivity.kt` — Standalone pure-black immersive fullscreen app (`MAIN` / `LAUNCHER`) with touch gesture controls and `RECORD_AUDIO` permission request.
+- `TaktlichtSettingsActivity.kt` — Shared Configuration screen (`android:settingsActivity` for `DreamService`, and opened via long-press in standalone mode) exposing all options, minute-based auto-cycle, and visualizer cycle selection.
 - `TaktlichtDreamService.kt` — Android `DreamService` Screen Saver.
 - `TaktlichtPrefs.kt` — `SharedPreferences` persistence shared between app and Screen Saver.
 - `taktlicht_jni.c` — Converts Android `Surface` to `ANativeWindow*` and delegates 100% of FFT, tempo-locked beat detection, visualizer layout, and Vulkan/GLES3 rendering to `crates/taktlicht-ffi` via `crates/taktlicht-ffi/include/taktlicht.h`.

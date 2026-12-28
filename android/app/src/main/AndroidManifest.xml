@@ -20,6 +20,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Shared Configuration screen (launched from Daydream settings gear or standalone long-press) -->
+        <activity
+            android:name=".TaktlichtSettingsActivity"
+            android:exported="true"
+            android:label="Taktlicht Configuration"
+            android:theme="@android:style/Theme.DeviceDefault" />
+
         <!-- Android Daydream Screen Saver -->
         <service
             android:name=".TaktlichtDreamService"
@@ -30,6 +37,9 @@
                 <action android:name="android.service.dreams.DreamService" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/taktlicht_dream" />
         </service>
     </application>
 </manifest>

@@ -3,11 +3,13 @@
 mod audio;
 mod audio_bridge;
 mod config;
+mod overlay;
 
 use audio::LiveAudioHandle;
 use chrono::Timelike;
 use clap::Parser;
-use config::{AppConfig, default_config_path, load_config, save_config};
+use config::{AppConfig, MAX_AUTO_CYCLE_MINUTES, default_config_path, load_config, save_config};
+use overlay::DesktopOverlay;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -58,9 +60,9 @@ struct Cli {
     #[arg(long)]
     screensaver: bool,
 
-    /// Automatically cycle to the next visualizer every N seconds (0 = disabled).
-    #[arg(long)]
-    auto_cycle: Option<u64>,
+    /// Automatically cycle enabled visualizers every N minutes (0 = disabled / never).
+    #[arg(long, alias = "auto-cycle-minutes")]
+    auto_cycle: Option<u32>,
 
     /// Frequency band count for #00 Vertical Squircle Spectrum VU (8..48).
     #[arg(long)]
@@ -70,7 +72,11 @@ struct Cli {
     #[arg(long)]
     list: bool,
 
-    /// Print config file path and exit (also triggered by Windows /c).
+    /// Open the graphical Configuration Dialog (also triggered by Windows /c).
+    #[arg(long)]
+    config: bool,
+
+    /// Print config file path and exit.
     #[arg(long)]
     show_config: bool,
 
@@ -95,7 +101,7 @@ fn normalize_scr_args<I: IntoIterator<Item = String>>(args: I) -> Vec<String> {
         if lower == "/s" || lower == "-s" {
             out.push("--screensaver".to_string());
         } else if lower == "/c" || lower.starts_with("/c:") || lower == "-c" {
-            out.push("--show-config".to_string());
+            out.push("--config".to_string());
         } else if lower == "/p" || lower.starts_with("/p:") {
             // Preview HWND parameter (Phase 2 native Win32 child embedding)
             if lower == "/p" {
@@ -138,6 +144,7 @@ struct GpuState {
     queue: wgpu::Queue,
     surface_config: wgpu::SurfaceConfiguration,
     renderer: GpuRenderer,
+    overlay: DesktopOverlay,
 }
 
 struct TaktlichtApp {
@@ -146,7 +153,9 @@ struct TaktlichtApp {
     demo_mode: bool,
     start_fullscreen: bool,
     screensaver_mode: bool,
+    config_only_mode: bool,
     paused: bool,
+    last_nonzero_cycle_minutes: u32,
     modifiers: ModifiersState,
 
     analyzer: Analyzer,
@@ -159,6 +168,7 @@ struct TaktlichtApp {
     last_frame: Instant,
     last_cycle: Instant,
     initial_cursor: Option<PhysicalPosition<f64>>,
+    last_cursor: Option<PhysicalPosition<f64>>,
 }
 
 impl TaktlichtApp {
@@ -178,15 +188,20 @@ impl TaktlichtApp {
         if let Some(g) = cli.groove {
             cfg.groove = g;
         }
-        if let Some(secs) = cli.auto_cycle {
-            cfg.auto_cycle_secs = secs;
+        if let Some(mins) = cli.auto_cycle {
+            cfg.auto_cycle_minutes = mins.min(MAX_AUTO_CYCLE_MINUTES);
         }
         if let Some(bands) = cli.bands {
             cfg.vu_bands = bands.clamp(8, 48);
         }
+        if cli.demo {
+            cfg.demo_mode = true;
+        }
+        cfg.normalize();
 
-        let mut demo_mode = cli.demo;
-        let live_audio = if !demo_mode {
+        let config_only_mode = cli.config;
+        let mut demo_mode = cfg.demo_mode;
+        let live_audio = if !config_only_mode && !demo_mode {
             match LiveAudioHandle::try_start() {
                 Ok(handle) => {
                     eprintln!("Taktlicht live audio: {}", handle.label());
@@ -204,14 +219,22 @@ impl TaktlichtApp {
             None
         };
 
+        let last_nonzero_cycle_minutes = if cfg.auto_cycle_minutes > 0 {
+            cfg.auto_cycle_minutes
+        } else {
+            5
+        };
+
         let now = Instant::now();
         Self {
             cfg,
             cfg_path,
             demo_mode,
-            start_fullscreen: cli.fullscreen || cli.screensaver,
-            screensaver_mode: cli.screensaver,
+            start_fullscreen: !config_only_mode && (cli.fullscreen || cli.screensaver),
+            screensaver_mode: !config_only_mode && cli.screensaver,
+            config_only_mode,
             paused: false,
+            last_nonzero_cycle_minutes,
             modifiers: ModifiersState::empty(),
             analyzer: Analyzer::new(48_000, now_epoch_sec()),
             live_audio,
@@ -222,11 +245,16 @@ impl TaktlichtApp {
             last_frame: now,
             last_cycle: now,
             initial_cursor: None,
+            last_cursor: None,
         }
     }
 
     fn update_title(&self) {
         let Some(gpu) = &self.gpu else { return };
+        if self.config_only_mode {
+            gpu.window.set_title("Taktlicht Configuration");
+            return;
+        }
         let src = if self.demo_mode {
             format!("Demo: {}", self.cfg.groove.display_name())
         } else {
@@ -243,9 +271,9 @@ impl TaktlichtApp {
         gpu.window.set_title(&title);
     }
 
-    fn toggle_audio_source(&mut self) {
-        if self.demo_mode {
-            if self.live_audio.is_none() {
+    fn apply_audio_mode(&mut self, want_demo: bool) {
+        if !want_demo {
+            if self.live_audio.is_none() && !self.config_only_mode {
                 match LiveAudioHandle::try_start() {
                     Ok(handle) => {
                         eprintln!("Switched to live audio: {}", handle.label());
@@ -254,6 +282,7 @@ impl TaktlichtApp {
                     }
                     Err(err) => {
                         eprintln!("Could not start live audio: {err}");
+                        self.demo_mode = true;
                     }
                 }
             } else {
@@ -262,7 +291,12 @@ impl TaktlichtApp {
         } else {
             self.demo_mode = true;
         }
+        self.cfg.demo_mode = self.demo_mode;
         self.update_title();
+    }
+
+    fn toggle_audio_source(&mut self) {
+        self.apply_audio_mode(!self.demo_mode);
     }
 
     fn persist_config(&self) {
@@ -278,9 +312,19 @@ impl ApplicationHandler for TaktlichtApp {
             return;
         }
 
+        let initial_size = if self.config_only_mode {
+            winit::dpi::LogicalSize::new(560.0_f64, 620.0_f64)
+        } else {
+            winit::dpi::LogicalSize::new(1120.0_f64, 680.0_f64)
+        };
         let attrs = Window::default_attributes()
-            .with_title("Taktlicht")
-            .with_inner_size(winit::dpi::LogicalSize::new(1120.0_f64, 680.0_f64))
+            .with_title(if self.config_only_mode {
+                "Taktlicht Configuration"
+            } else {
+                "Taktlicht"
+            })
+            .with_inner_size(initial_size)
+            .with_resizable(!self.config_only_mode)
             .with_fullscreen(if self.start_fullscreen {
                 Some(Fullscreen::Borderless(None))
             } else {
@@ -344,6 +388,7 @@ impl ApplicationHandler for TaktlichtApp {
 
         let renderer =
             GpuRenderer::new(&device, format, surface_config.width, surface_config.height);
+        let overlay = DesktopOverlay::new(&window, &device, format, self.config_only_mode);
 
         self.gpu = Some(GpuState {
             window,
@@ -352,12 +397,18 @@ impl ApplicationHandler for TaktlichtApp {
             queue,
             surface_config,
             renderer,
+            overlay,
         });
         self.update_title();
         event_loop.set_control_flow(ControlFlow::Poll);
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        let mut consumed_by_overlay = false;
+        if let Some(gpu) = &mut self.gpu {
+            consumed_by_overlay = gpu.overlay.on_window_event(&gpu.window, &event);
+        }
+
         match event {
             WindowEvent::CloseRequested => {
                 self.persist_config();
@@ -389,6 +440,20 @@ impl ApplicationHandler for TaktlichtApp {
                     } else {
                         self.initial_cursor = Some(position);
                     }
+                } else if !self.screensaver_mode && !self.config_only_mode {
+                    if let Some(prev) = self.last_cursor {
+                        let dist = (position.x - prev.x).hypot(position.y - prev.y);
+                        if dist >= 2.0 {
+                            self.last_cursor = Some(position);
+                            if let Some(gpu) = &mut self.gpu
+                                && !gpu.overlay.dialog_open
+                            {
+                                gpu.overlay.notify_mouse_moved(Instant::now());
+                            }
+                        }
+                    } else {
+                        self.last_cursor = Some(position);
+                    }
                 }
             }
             WindowEvent::MouseInput {
@@ -409,17 +474,54 @@ impl ApplicationHandler for TaktlichtApp {
                     event_loop.exit();
                     return;
                 }
-                match key_ev.logical_key {
-                    Key::Named(NamedKey::Escape) => {
-                        self.persist_config();
+
+                let dialog_open = self.gpu.as_ref().is_some_and(|g| g.overlay.dialog_open);
+
+                // Escape always closes the config dialog (or exits in config-only/normal mode)
+                if matches!(key_ev.logical_key, Key::Named(NamedKey::Escape)) {
+                    self.persist_config();
+                    if dialog_open && !self.config_only_mode {
+                        if let Some(gpu) = &mut self.gpu {
+                            gpu.overlay.dialog_open = false;
+                        }
+                    } else {
                         event_loop.exit();
                     }
+                    return;
+                }
+
+                // Cmd+, / Ctrl+, always toggles the config dialog in standalone mode
+                if !self.config_only_mode
+                    && (self.modifiers.super_key() || self.modifiers.control_key())
+                    && matches!(&key_ev.logical_key, Key::Character(ch) if ch == ",")
+                {
+                    if let Some(gpu) = &mut self.gpu {
+                        gpu.overlay.toggle_dialog();
+                    }
+                    return;
+                }
+
+                if dialog_open {
+                    if !consumed_by_overlay
+                        && !self.config_only_mode
+                        && matches!(&key_ev.logical_key, Key::Character(ch) if ch == "," || ch.eq_ignore_ascii_case("o"))
+                    {
+                        self.persist_config();
+                        if let Some(gpu) = &mut self.gpu {
+                            gpu.overlay.dialog_open = false;
+                        }
+                    }
+                    return;
+                }
+
+                match key_ev.logical_key {
                     Key::Named(NamedKey::ArrowRight) => {
                         self.cfg.visualizer = self.cfg.visualizer.next();
                         if let Some(gpu) = &mut self.gpu {
                             gpu.renderer.reset_trails();
                         }
                         self.last_cycle = Instant::now();
+                        self.persist_config();
                         self.update_title();
                     }
                     Key::Named(NamedKey::ArrowLeft) => {
@@ -428,12 +530,18 @@ impl ApplicationHandler for TaktlichtApp {
                             gpu.renderer.reset_trails();
                         }
                         self.last_cycle = Instant::now();
+                        self.persist_config();
                         self.update_title();
                     }
                     Key::Named(NamedKey::Space) => {
                         self.paused = !self.paused;
                     }
                     Key::Character(ref ch) => match ch.to_ascii_lowercase().as_str() {
+                        "," | "o" => {
+                            if let Some(gpu) = &mut self.gpu {
+                                gpu.overlay.toggle_dialog();
+                            }
+                        }
                         "q" => {
                             self.persist_config();
                             event_loop.exit();
@@ -447,10 +555,12 @@ impl ApplicationHandler for TaktlichtApp {
                             if let Some(gpu) = &mut self.gpu {
                                 gpu.renderer.reset_trails();
                             }
+                            self.persist_config();
                             self.update_title();
                         }
                         "d" => {
                             self.cfg.display = self.cfg.display.next();
+                            self.persist_config();
                             self.update_title();
                         }
                         "f" => {
@@ -465,15 +575,23 @@ impl ApplicationHandler for TaktlichtApp {
                         }
                         "g" => {
                             self.cfg.groove = self.cfg.groove.next();
+                            self.persist_config();
                             self.update_title();
                         }
                         "m" => {
                             self.toggle_audio_source();
+                            self.persist_config();
                         }
                         "a" => {
-                            self.cfg.auto_cycle_secs =
-                                if self.cfg.auto_cycle_secs == 0 { 45 } else { 0 };
+                            if self.cfg.auto_cycle_minutes == 0 {
+                                self.cfg.auto_cycle_minutes =
+                                    self.last_nonzero_cycle_minutes.max(1);
+                            } else {
+                                self.last_nonzero_cycle_minutes = self.cfg.auto_cycle_minutes;
+                                self.cfg.auto_cycle_minutes = 0;
+                            }
                             self.last_cycle = Instant::now();
+                            self.persist_config();
                         }
                         _ => {}
                     },
@@ -485,23 +603,28 @@ impl ApplicationHandler for TaktlichtApp {
                 let dt = (now - self.last_frame).as_secs_f32().clamp(0.0, 0.05);
                 self.last_frame = now;
 
-                if self.cfg.auto_cycle_secs > 0
-                    && now.duration_since(self.last_cycle)
-                        >= Duration::from_secs(self.cfg.auto_cycle_secs)
+                if !self.config_only_mode
+                    && let Some(interval) = self.cfg.auto_cycle_duration()
+                    && now.duration_since(self.last_cycle) >= interval
                 {
-                    self.cfg.visualizer = self.cfg.visualizer.next();
+                    let next = self.cfg.visualizer.next_in_mask(self.cfg.cycle_mask());
                     self.last_cycle = now;
-                    if let Some(gpu) = &mut self.gpu {
-                        gpu.renderer.reset_trails();
+                    if next != self.cfg.visualizer {
+                        self.cfg.visualizer = next;
+                        if let Some(gpu) = &mut self.gpu {
+                            gpu.renderer.reset_trails();
+                        }
+                        self.update_title();
                     }
-                    self.update_title();
                 }
 
                 let epoch_sec = now_epoch_sec();
                 let step_dt = if self.paused { 0.0 } else { dt };
 
-                let frame = if self.demo_mode {
-                    self.analyzer.step_demo(step_dt, epoch_sec, self.cfg.groove)
+                let frame = if self.config_only_mode {
+                    None
+                } else if self.demo_mode {
+                    Some(self.analyzer.step_demo(step_dt, epoch_sec, self.cfg.groove))
                 } else {
                     if let Some(live) = &self.live_audio {
                         let (ch, sr) = live.drain_into(&mut self.pcm_scratch);
@@ -509,49 +632,96 @@ impl ApplicationHandler for TaktlichtApp {
                             self.analyzer.push_interleaved(&self.pcm_scratch, ch, sr);
                         }
                     }
-                    self.analyzer.step_live(step_dt, epoch_sec)
+                    Some(self.analyzer.step_live(step_dt, epoch_sec))
                 };
 
-                let Some(gpu) = &mut self.gpu else { return };
-                let scale = gpu.window.scale_factor() as f32;
-                let logical_w = (gpu.surface_config.width as f32 / scale).max(1.0);
-                let logical_h = (gpu.surface_config.height as f32 / scale).max(1.0);
-                let ctx = RenderContext {
-                    width: logical_w,
-                    height: logical_h,
-                    clock: local_clock_time(),
-                    palette: self.cfg.palette.palette(),
-                    vu_bands: self.cfg.vu_bands,
-                };
-                render_visualizer(self.cfg.visualizer, &mut self.draw_list, &frame, &ctx);
+                let mut overlay_actions = overlay::OverlayActions::default();
+                {
+                    let Some(gpu) = &mut self.gpu else { return };
+                    let scale = gpu.window.scale_factor() as f32;
+                    let logical_w = (gpu.surface_config.width as f32 / scale).max(1.0);
+                    let logical_h = (gpu.surface_config.height as f32 / scale).max(1.0);
 
-                match gpu.surface.get_current_texture() {
-                    Ok(output) => {
-                        let view = output
-                            .texture
-                            .create_view(&wgpu::TextureViewDescriptor::default());
-                        gpu.renderer.render(
-                            &gpu.device,
-                            &gpu.queue,
-                            &view,
-                            gpu.surface_config.width,
-                            gpu.surface_config.height,
-                            logical_w,
-                            logical_h,
-                            self.cfg.display,
-                            step_dt,
-                            &self.draw_list,
-                        );
-                        output.present();
+                    if let Some(frame) = frame {
+                        let ctx = RenderContext {
+                            width: logical_w,
+                            height: logical_h,
+                            clock: local_clock_time(),
+                            palette: self.cfg.palette.palette(),
+                            vu_bands: self.cfg.vu_bands,
+                        };
+                        render_visualizer(self.cfg.visualizer, &mut self.draw_list, &frame, &ctx);
+                    } else {
+                        self.draw_list.clear();
                     }
-                    Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
-                        gpu.surface.configure(&gpu.device, &gpu.surface_config);
+
+                    match gpu.surface.get_current_texture() {
+                        Ok(output) => {
+                            let view = output
+                                .texture
+                                .create_view(&wgpu::TextureViewDescriptor::default());
+                            gpu.renderer.render(
+                                &gpu.device,
+                                &gpu.queue,
+                                &view,
+                                gpu.surface_config.width,
+                                gpu.surface_config.height,
+                                logical_w,
+                                logical_h,
+                                if self.config_only_mode {
+                                    DisplayMode::OledPure
+                                } else {
+                                    self.cfg.display
+                                },
+                                step_dt,
+                                &self.draw_list,
+                            );
+                            if gpu.overlay.is_visible(now) {
+                                overlay_actions = gpu.overlay.render(
+                                    &gpu.window,
+                                    &gpu.device,
+                                    &gpu.queue,
+                                    &view,
+                                    gpu.surface_config.width,
+                                    gpu.surface_config.height,
+                                    now,
+                                    &mut self.cfg,
+                                    &mut self.demo_mode,
+                                );
+                            }
+                            output.present();
+                        }
+                        Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                            gpu.surface.configure(&gpu.device, &gpu.surface_config);
+                        }
+                        Err(wgpu::SurfaceError::OutOfMemory) => {
+                            self.persist_config();
+                            event_loop.exit();
+                            return;
+                        }
+                        Err(wgpu::SurfaceError::Timeout | wgpu::SurfaceError::Other) => {}
                     }
-                    Err(wgpu::SurfaceError::OutOfMemory) => {
-                        self.persist_config();
-                        event_loop.exit();
+                }
+
+                if overlay_actions.audio_mode_changed {
+                    self.apply_audio_mode(self.demo_mode);
+                }
+                if overlay_actions.reset_trails
+                    && let Some(gpu) = &mut self.gpu
+                {
+                    gpu.renderer.reset_trails();
+                }
+                if overlay_actions.config_changed {
+                    if self.cfg.auto_cycle_minutes > 0 {
+                        self.last_nonzero_cycle_minutes = self.cfg.auto_cycle_minutes;
                     }
-                    Err(wgpu::SurfaceError::Timeout | wgpu::SurfaceError::Other) => {}
+                    self.last_cycle = now;
+                    self.persist_config();
+                    self.update_title();
+                }
+                if overlay_actions.exit_app {
+                    self.persist_config();
+                    event_loop.exit();
                 }
             }
             _ => {}
@@ -620,7 +790,7 @@ mod tests {
         assert_eq!(s, vec!["taktlicht.scr", "--screensaver"]);
 
         let c = normalize_scr_args(["taktlicht.scr".into(), "/c:12345".into()]);
-        assert_eq!(c, vec!["taktlicht.scr", "--show-config"]);
+        assert_eq!(c, vec!["taktlicht.scr", "--config"]);
 
         let p = normalize_scr_args(["taktlicht.scr".into(), "/p".into(), "98765".into()]);
         assert_eq!(p, vec!["taktlicht.scr"]);

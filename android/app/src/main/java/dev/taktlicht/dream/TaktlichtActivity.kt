@@ -2,6 +2,7 @@ package dev.taktlicht.dream
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -22,7 +23,7 @@ import kotlin.math.abs
  * - Swipe left / right: next / previous visualizer (all 25)
  * - Single tap: next color scheme (all 9)
  * - Double tap: cycle display emulation (OLED Pure -> CRT -> CRT + Phosphor -> VFD)
- * - Long press: toggle live audio vs. synthetic demo mode
+ * - Long press: open full Configuration dialog (auto-cycle minutes, visualizer cycle selection, audio, bands)
  *
  * Selections are saved to `TaktlichtPrefs` and automatically shared with `TaktlichtDreamService`.
  */
@@ -69,7 +70,7 @@ class TaktlichtActivity : Activity() {
                 }
 
                 override fun onLongPress(e: MotionEvent) {
-                    mutateConfig(config.copy(forceDemo = !config.forceDemo))
+                    startActivity(Intent(this@TaktlichtActivity, TaktlichtSettingsActivity::class.java))
                 }
 
                 override fun onFling(
@@ -105,6 +106,8 @@ class TaktlichtActivity : Activity() {
     override fun onResume() {
         super.onResume()
         enableImmersiveFullscreen()
+        config = TaktlichtPrefs.load(this)
+        controller.updateConfig(config)
         controller.start()
     }
 

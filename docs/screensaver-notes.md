@@ -23,7 +23,7 @@ Learned from `starfield/macos` and implemented in Phase 2:
 - **System audio loopback:** Native WASAPI loopback (`AUDCLNT_STREAMFLAGS_LOOPBACK`) requires **zero** special permissions and works out of the box via `cpal`.
 - **Standalone app & `.scr` packaging:** `target\release\taktlicht.exe` is the standalone (non-screensaver) desktop visualizer app. `scripts/package-windows-scr.ps1` copies it to `target\release\Taktlicht.scr`, which handles Windows screensaver CLI flags:
   - `/s` — run fullscreen borderless topmost (`--screensaver`); exit on key press, mouse click, or mouse move `> 6 px` (after a `500 ms` grace period).
-  - `/c` (or `/c:<HWND>`) — currently prints the `config.toml` path (`--show-config`); interactive changes made in standalone `taktlicht.exe` are automatically saved to the same `config.toml` file.
+  - `/c` (or `/c:<HWND>`) — opens Taktlicht's graphical Configuration Dialog (`--config`) exposing all options (including minute-based auto-cycle and per-visualizer cycle selection) and saving to `config.toml`.
   - `/p <HWND>` — currently strips the preview `HWND` argument and opens a normal window (native Win32 child-HWND embedding inside the Screen Saver Settings miniature preview box is a planned future refinement).
 - Per-monitor pacing: flip-model swap chain (`wgpu::PresentMode::AutoVsync`) paces cleanly to each monitor's refresh rate (60/120/144 Hz).
 

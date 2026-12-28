@@ -24,6 +24,10 @@ typedef struct TaktlichtEngine TaktlichtEngine;
 uint32_t taktlicht_visualizer_count(void);
 const char *taktlicht_visualizer_code(uint32_t index);
 const char *taktlicht_visualizer_name(uint32_t index);
+bool taktlicht_visualizer_is_clock(uint32_t index);
+uint32_t taktlicht_visualizer_all_mask(void);
+uint32_t taktlicht_visualizer_clocks_mask(void);
+uint32_t taktlicht_visualizer_audio_only_mask(void);
 
 uint32_t taktlicht_palette_count(void);
 const char *taktlicht_palette_name(uint32_t index);
@@ -79,6 +83,8 @@ void taktlicht_engine_set_display(TaktlichtEngine *engine, uint32_t index);
 void taktlicht_engine_set_groove(TaktlichtEngine *engine, uint32_t index);
 void taktlicht_engine_set_demo_mode(TaktlichtEngine *engine, bool enabled);
 void taktlicht_engine_set_auto_cycle_secs(TaktlichtEngine *engine, uint64_t secs);
+void taktlicht_engine_set_auto_cycle_minutes(TaktlichtEngine *engine, uint32_t minutes);
+void taktlicht_engine_set_cycle_mask(TaktlichtEngine *engine, uint32_t mask);
 void taktlicht_engine_set_vu_bands(TaktlichtEngine *engine, uint32_t bands);
 
 /* ---- Audio Ingestion & Frame Rendering ---- */

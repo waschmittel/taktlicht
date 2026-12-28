@@ -48,7 +48,9 @@ Taktlicht runs as a regular windowed or borderless fullscreen OLED visualizer ap
 - **Linux:** `target/release/taktlicht` is the standalone desktop app (PipeWire / PulseAudio monitor loopback, press `F` for fullscreen).
 - **Android:** The APK includes a standalone fullscreen launcher app (`TaktlichtActivity`) alongside the `DreamService` screensaver; see [android/README.md](android/README.md).
 
-## Keyboard Controls
+## Keyboard Controls (Standalone App)
+
+Moving the mouse in standalone mode displays a floating keyboard shortcuts bar for **3 seconds** (fading back to pure `#000000` automatically).
 
 | Key | Action |
 | --- | --- |
@@ -56,23 +58,25 @@ Taktlicht runs as a regular windowed or borderless fullscreen OLED visualizer ap
 | `C` / `Shift+C` | Next / previous color scheme (all 9) |
 | `D` | Cycle display emulation (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`) |
 | `F` | Toggle fullscreen |
-| `A` | Toggle auto-cycle between visualizers |
+| `A` | Toggle auto-cycle between enabled visualizers (minutes configured in Settings) |
 | `M` | Toggle live system audio vs. synthetic demo mode |
 | `G` | Cycle synthetic demo groove (`House`, `Jazz`, `Synthwave`, `Ambient`) |
+| `O` / `,` / `Cmd+,` (`Ctrl+,`) | Open / close the full **Configuration Dialog** (all options, auto-cycle minutes, and visualizer cycle checklist) |
 | `Space` | Pause / resume animation |
-| `Esc` / `Q` | Quit |
+| `Esc` / `Q` | Close dialog (if open) or quit |
 
 ## CLI Flags (including Windows `.scr` & macOS Audio Bridge)
 
 ```bash
 taktlicht --visualizer 00 --palette studio --display oled --fullscreen
-taktlicht --demo --groove house --auto-cycle 60
+taktlicht --demo --groove house --auto-cycle 5    # Cycle enabled visualizers every 5 minutes (0 = off)
+taktlicht --config                # Open the graphical Configuration Dialog directly
 taktlicht --list                  # Print all visualizer IDs, palettes, and display modes
 taktlicht --show-config           # Print config.toml path on this OS
 taktlicht --screensaver           # Fullscreen screensaver mode (exit on input; Linux/Windows)
 taktlicht --audio-bridge          # Headless localhost UDP audio streamer for macOS .appex (port 47620)
 taktlicht /s                      # Windows screensaver fullscreen run (alias for --screensaver)
-taktlicht /c                      # Print configuration path (alias for --show-config)
+taktlicht /c                      # Windows screensaver settings dialog (alias for --config)
 ```
 
 ## Native Screensavers (macOS, Windows, Linux, Android)
@@ -91,7 +95,7 @@ taktlicht /c                      # Print configuration path (alias for --show-c
 ./scripts/install-macos-saver.sh --with-audio-bridge
 ```
 
-Then select **Taktlicht** in **System Settings → Wallpaper → Screen Saver** (macOS 26) or **System Settings → Screen Saver** (macOS 14–15), and click **Options…** to pick any of the 25 visualizers, 9 color schemes, 4 display modes, audio source, demo groove, or auto-cycle interval. To uninstall later, run `./scripts/install-macos-saver.sh --uninstall`.
+Then select **Taktlicht** in **System Settings → Wallpaper → Screen Saver** (macOS 26) or **System Settings → Screen Saver** (macOS 14–15), and click **Options…** to configure any of the 25 visualizers, 9 color schemes, 4 display modes, audio source, demo groove, `#00` VU bands, auto-cycle interval (in minutes, or off), and which visualizers to include or omit when cycling. To uninstall later, run `./scripts/install-macos-saver.sh --uninstall`.
 
 ### Windows Screen Saver (`Taktlicht.scr`)
 

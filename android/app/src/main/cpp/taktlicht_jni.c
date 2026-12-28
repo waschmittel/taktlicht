@@ -1,4 +1,4 @@
-/* Android NDK JNI bridge mapping Kotlin Surface/PCM calls directly to taktlicht.h (libtaktlicht_ffi.so). */
+/* Android NDK JNI bridge mapping Kotlin Surface/PCM/Config calls directly to taktlicht.h (libtaktlicht_ffi.so). */
 
 #include <android/native_window_jni.h>
 #include <jni.h>
@@ -10,6 +10,10 @@ typedef struct AndroidEngineBox {
     TaktlichtEngine *engine;
     ANativeWindow *window;
 } AndroidEngineBox;
+
+static jstring cstr_to_jstring(JNIEnv *env, const char *s) {
+    return (*env)->NewStringUTF(env, s ? s : "");
+}
 
 JNIEXPORT jlong JNICALL
 Java_dev_taktlicht_dream_TaktlichtNative_nativeCreate(
@@ -66,7 +70,8 @@ Java_dev_taktlicht_dream_TaktlichtNative_nativeResize(
 JNIEXPORT void JNICALL
 Java_dev_taktlicht_dream_TaktlichtNative_nativeConfigure(
     JNIEnv *env, jclass clazz, jlong handle,
-    jint visualizer, jint palette, jint display, jint groove, jboolean demoMode, jlong autoCycleSecs
+    jint visualizer, jint palette, jint display, jint groove,
+    jint vuBands, jboolean demoMode, jint autoCycleMinutes, jint cycleMask
 ) {
     (void)env; (void)clazz;
     AndroidEngineBox *box = (AndroidEngineBox *)(uintptr_t)handle;
@@ -76,8 +81,10 @@ Java_dev_taktlicht_dream_TaktlichtNative_nativeConfigure(
     taktlicht_engine_set_palette(eng, (uint32_t)palette);
     taktlicht_engine_set_display(eng, (uint32_t)display);
     taktlicht_engine_set_groove(eng, (uint32_t)groove);
+    taktlicht_engine_set_vu_bands(eng, (uint32_t)(vuBands > 0 ? vuBands : 24));
     taktlicht_engine_set_demo_mode(eng, demoMode == JNI_TRUE);
-    taktlicht_engine_set_auto_cycle_secs(eng, (uint64_t)(autoCycleSecs > 0 ? autoCycleSecs : 0));
+    taktlicht_engine_set_auto_cycle_minutes(eng, (uint32_t)(autoCycleMinutes > 0 ? autoCycleMinutes : 0));
+    taktlicht_engine_set_cycle_mask(eng, (uint32_t)cycleMask);
 }
 
 JNIEXPORT void JNICALL
@@ -136,10 +143,22 @@ Java_dev_taktlicht_dream_TaktlichtNative_nativeVisualizerCount(JNIEnv *env, jcla
     return (jint)taktlicht_visualizer_count();
 }
 
+JNIEXPORT jstring JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeVisualizerName(JNIEnv *env, jclass clazz, jint index) {
+    (void)clazz;
+    return cstr_to_jstring(env, taktlicht_visualizer_name((uint32_t)index));
+}
+
 JNIEXPORT jint JNICALL
 Java_dev_taktlicht_dream_TaktlichtNative_nativePaletteCount(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return (jint)taktlicht_palette_count();
+}
+
+JNIEXPORT jstring JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativePaletteName(JNIEnv *env, jclass clazz, jint index) {
+    (void)clazz;
+    return cstr_to_jstring(env, taktlicht_palette_name((uint32_t)index));
 }
 
 JNIEXPORT jint JNICALL
@@ -148,8 +167,38 @@ Java_dev_taktlicht_dream_TaktlichtNative_nativeDisplayCount(JNIEnv *env, jclass 
     return (jint)taktlicht_display_count();
 }
 
+JNIEXPORT jstring JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeDisplayName(JNIEnv *env, jclass clazz, jint index) {
+    (void)clazz;
+    return cstr_to_jstring(env, taktlicht_display_name((uint32_t)index));
+}
+
 JNIEXPORT jint JNICALL
 Java_dev_taktlicht_dream_TaktlichtNative_nativeGrooveCount(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return (jint)taktlicht_groove_count();
+}
+
+JNIEXPORT jstring JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeGrooveName(JNIEnv *env, jclass clazz, jint index) {
+    (void)clazz;
+    return cstr_to_jstring(env, taktlicht_groove_name((uint32_t)index));
+}
+
+JNIEXPORT jint JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeAllVisualizersMask(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)taktlicht_visualizer_all_mask();
+}
+
+JNIEXPORT jint JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeClocksMask(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)taktlicht_visualizer_clocks_mask();
+}
+
+JNIEXPORT jint JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeAudioOnlyMask(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)taktlicht_visualizer_audio_only_mask();
 }
