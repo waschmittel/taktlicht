@@ -159,6 +159,7 @@ struct TaktlichtApp {
     cfg: AppConfig,
     cfg_path: Option<PathBuf>,
     demo_mode: bool,
+    demo_groove: GrooveKind,
     start_fullscreen: bool,
     screensaver_mode: bool,
     config_only_mode: bool,
@@ -194,9 +195,6 @@ impl TaktlichtApp {
         if let Some(d) = cli.display {
             cfg.display = d;
         }
-        if let Some(g) = cli.groove {
-            cfg.groove = g;
-        }
         if let Some(mins) = cli.auto_cycle {
             cfg.auto_cycle_minutes = mins.min(MAX_AUTO_CYCLE_MINUTES);
             cfg.auto_cycle_mode = if cfg.auto_cycle_minutes > 0 {
@@ -211,13 +209,11 @@ impl TaktlichtApp {
         if let Some(bands) = cli.bands {
             cfg.vu_bands = bands.clamp(8, 48);
         }
-        if cli.demo {
-            cfg.demo_mode = true;
-        }
         cfg.normalize();
 
         let config_only_mode = cli.config;
-        let mut demo_mode = cfg.demo_mode;
+        let demo_mode = cli.demo;
+        let demo_groove = cli.groove.unwrap_or(GrooveKind::House);
         let live_audio = if !config_only_mode && !demo_mode {
             match LiveAudioHandle::try_start() {
                 Ok(handle) => {
@@ -226,9 +222,8 @@ impl TaktlichtApp {
                 }
                 Err(reason) => {
                     eprintln!(
-                        "Live audio unavailable ({reason}) — falling back to synthetic demo mode."
+                        "Taktlicht live audio unavailable ({reason}) — waiting for system audio."
                     );
-                    demo_mode = true;
                     None
                 }
             }
@@ -253,6 +248,7 @@ impl TaktlichtApp {
             cfg,
             cfg_path,
             demo_mode,
+            demo_groove,
             start_fullscreen: !config_only_mode && (cli.fullscreen || cli.screensaver),
             screensaver_mode: !config_only_mode && cli.screensaver,
             config_only_mode,
@@ -279,48 +275,25 @@ impl TaktlichtApp {
             gpu.window.set_title("Taktlicht Configuration");
             return;
         }
-        let src = if self.demo_mode {
-            format!("Demo: {}", self.cfg.groove.display_name())
+        let title = if self.demo_mode {
+            format!(
+                "Taktlicht — #{} {} · {} · {} [Demo: {}]",
+                self.cfg.visualizer.code(),
+                self.cfg.visualizer.display_name(),
+                self.cfg.palette.display_name(),
+                self.cfg.display.display_name(),
+                self.demo_groove.display_name()
+            )
         } else {
-            "Live Audio".to_string()
+            format!(
+                "Taktlicht — #{} {} · {} · {}",
+                self.cfg.visualizer.code(),
+                self.cfg.visualizer.display_name(),
+                self.cfg.palette.display_name(),
+                self.cfg.display.display_name()
+            )
         };
-        let title = format!(
-            "Taktlicht — #{} {} · {} · {} [{}]",
-            self.cfg.visualizer.code(),
-            self.cfg.visualizer.display_name(),
-            self.cfg.palette.display_name(),
-            self.cfg.display.display_name(),
-            src
-        );
         gpu.window.set_title(&title);
-    }
-
-    fn apply_audio_mode(&mut self, want_demo: bool) {
-        if !want_demo {
-            if self.live_audio.is_none() && !self.config_only_mode {
-                match LiveAudioHandle::try_start() {
-                    Ok(handle) => {
-                        eprintln!("Switched to live audio: {}", handle.label());
-                        self.live_audio = Some(handle);
-                        self.demo_mode = false;
-                    }
-                    Err(err) => {
-                        eprintln!("Could not start live audio: {err}");
-                        self.demo_mode = true;
-                    }
-                }
-            } else {
-                self.demo_mode = false;
-            }
-        } else {
-            self.demo_mode = true;
-        }
-        self.cfg.demo_mode = self.demo_mode;
-        self.update_title();
-    }
-
-    fn toggle_audio_source(&mut self) {
-        self.apply_audio_mode(!self.demo_mode);
     }
 
     fn persist_config(&self) {
@@ -597,15 +570,6 @@ impl ApplicationHandler for TaktlichtApp {
                                 }
                             }
                         }
-                        "g" => {
-                            self.cfg.groove = self.cfg.groove.next();
-                            self.persist_config();
-                            self.update_title();
-                        }
-                        "m" => {
-                            self.toggle_audio_source();
-                            self.persist_config();
-                        }
                         "a" => {
                             match self.cfg.auto_cycle_mode {
                                 AutoCycleMode::Off => {
@@ -659,7 +623,10 @@ impl ApplicationHandler for TaktlichtApp {
                 let frame = if self.config_only_mode {
                     None
                 } else if self.demo_mode {
-                    Some(self.analyzer.step_demo(step_dt, epoch_sec, self.cfg.groove))
+                    Some(
+                        self.analyzer
+                            .step_demo(step_dt, epoch_sec, self.demo_groove),
+                    )
                 } else {
                     if let Some(live) = &self.live_audio {
                         let (ch, sr) = live.drain_into(&mut self.pcm_scratch);
@@ -738,7 +705,7 @@ impl ApplicationHandler for TaktlichtApp {
                                     gpu.surface_config.height,
                                     now,
                                     &mut self.cfg,
-                                    &mut self.demo_mode,
+                                    self.demo_mode,
                                 );
                             }
                             gpu.queue.present(output);
@@ -753,9 +720,6 @@ impl ApplicationHandler for TaktlichtApp {
                     }
                 }
 
-                if overlay_actions.audio_mode_changed {
-                    self.apply_audio_mode(self.demo_mode);
-                }
                 if overlay_actions.reset_trails
                     && let Some(gpu) = &mut self.gpu
                 {

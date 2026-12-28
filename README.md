@@ -53,8 +53,6 @@ Move the mouse anytime in standalone mode to show the shortcuts bar for **3 seco
 | `D` | Cycle display look (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`) |
 | `F` | Toggle fullscreen |
 | `A` | Cycle auto-cycle mode (`Off` → `Timer` → `Track Change`) |
-| `M` | Switch between live system audio and demo mode |
-| `G` | Cycle demo groove (`House`, `Jazz`, `Synthwave`, `Ambient`) |
 | `O` / `,` / `Cmd+,` (`Ctrl+,`) | Open / close the **Configuration Dialog** (all options, timer or track-change auto-cycle, and visualizer cycle selection) |
 | `Space` | Pause / resume |
 | `Esc` / `Q` | Close dialog or quit |

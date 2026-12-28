@@ -3,7 +3,6 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use taktlicht_dsp::GrooveKind;
 use taktlicht_render::{DisplayMode, PaletteId, VisualizerId};
 
 /// Maximum configurable auto-cycle interval (24 hours in minutes).
@@ -24,8 +23,6 @@ pub struct AppConfig {
     pub visualizer: VisualizerId,
     pub palette: PaletteId,
     pub display: DisplayMode,
-    pub demo_mode: bool,
-    pub groove: GrooveKind,
     pub vu_bands: usize,
     /// Auto-cycle trigger mode (`off`, `timer`, or `track-change`).
     pub auto_cycle_mode: AutoCycleMode,
@@ -44,8 +41,6 @@ impl Default for AppConfig {
             visualizer: VisualizerId::V00VerticalSquircleVu,
             palette: PaletteId::StudioGreen,
             display: DisplayMode::OledPure,
-            demo_mode: false,
-            groove: GrooveKind::House,
             vu_bands: 24,
             auto_cycle_mode: AutoCycleMode::Off,
             auto_cycle_minutes: 0,
@@ -170,8 +165,6 @@ mod tests {
             visualizer: VisualizerId::V47AnalogBraunBeatClock,
             palette: PaletteId::Synthwave,
             display: DisplayMode::CrtPhosphor,
-            demo_mode: true,
-            groove: GrooveKind::Synthwave,
             vu_bands: 32,
             auto_cycle_mode: AutoCycleMode::Timer,
             auto_cycle_minutes: 5,
