@@ -321,11 +321,19 @@ impl TaktlichtApp {
         }
     }
 
-    fn advance_auto_cycle(&mut self, now: Instant) {
-        let next_vis = self.cfg.visualizer.next_in_mask(self.cfg.cycle_mask());
+    fn step_visualizer(&mut self, forward: bool, now: Instant, persist: bool) {
+        let next_vis = if forward {
+            self.cfg.visualizer.next_in_mask(self.cfg.cycle_mask())
+        } else {
+            self.cfg.visualizer.prev_in_mask(self.cfg.cycle_mask())
+        };
         let vis_changed = next_vis != self.cfg.visualizer;
         let pal_changed = if self.cfg.cycle_palettes_with_visualizer {
-            let next_pal = self.cfg.palette.next_in_mask(self.cfg.palette_cycle_mask());
+            let next_pal = if forward {
+                self.cfg.palette.next_in_mask(self.cfg.palette_cycle_mask())
+            } else {
+                self.cfg.palette.prev_in_mask(self.cfg.palette_cycle_mask())
+            };
             let changed = next_pal != self.cfg.palette;
             self.cfg.palette = next_pal;
             changed
@@ -335,11 +343,32 @@ impl TaktlichtApp {
         self.last_cycle = now;
         if vis_changed {
             self.cfg.visualizer = next_vis;
+        }
+        if (vis_changed || pal_changed)
+            && let Some(gpu) = &mut self.gpu
+        {
+            gpu.renderer.reset_trails();
+        }
+        if persist && (vis_changed || pal_changed) {
+            self.persist_config();
+        }
+        if vis_changed || pal_changed {
+            self.update_title();
+        }
+    }
+
+    fn step_palette(&mut self, forward: bool) {
+        let next_pal = if forward {
+            self.cfg.palette.next_in_mask(self.cfg.palette_cycle_mask())
+        } else {
+            self.cfg.palette.prev_in_mask(self.cfg.palette_cycle_mask())
+        };
+        if next_pal != self.cfg.palette {
+            self.cfg.palette = next_pal;
             if let Some(gpu) = &mut self.gpu {
                 gpu.renderer.reset_trails();
             }
-        }
-        if vis_changed || pal_changed {
+            self.persist_config();
             self.update_title();
         }
     }
@@ -556,22 +585,10 @@ impl ApplicationHandler for TaktlichtApp {
 
                 match key_ev.logical_key {
                     Key::Named(NamedKey::ArrowRight) => {
-                        self.cfg.visualizer = self.cfg.visualizer.next();
-                        if let Some(gpu) = &mut self.gpu {
-                            gpu.renderer.reset_trails();
-                        }
-                        self.last_cycle = Instant::now();
-                        self.persist_config();
-                        self.update_title();
+                        self.step_visualizer(true, Instant::now(), true);
                     }
                     Key::Named(NamedKey::ArrowLeft) => {
-                        self.cfg.visualizer = self.cfg.visualizer.prev();
-                        if let Some(gpu) = &mut self.gpu {
-                            gpu.renderer.reset_trails();
-                        }
-                        self.last_cycle = Instant::now();
-                        self.persist_config();
-                        self.update_title();
+                        self.step_visualizer(false, Instant::now(), true);
                     }
                     Key::Named(NamedKey::Space) => {
                         self.paused = !self.paused;
@@ -587,16 +604,7 @@ impl ApplicationHandler for TaktlichtApp {
                             event_loop.exit();
                         }
                         "c" => {
-                            self.cfg.palette = if self.modifiers.shift_key() {
-                                self.cfg.palette.prev()
-                            } else {
-                                self.cfg.palette.next()
-                            };
-                            if let Some(gpu) = &mut self.gpu {
-                                gpu.renderer.reset_trails();
-                            }
-                            self.persist_config();
-                            self.update_title();
+                            self.step_palette(!self.modifiers.shift_key());
                         }
                         "d" => {
                             self.cfg.display = self.cfg.display.next();
@@ -649,7 +657,7 @@ impl ApplicationHandler for TaktlichtApp {
                     && let Some(interval) = self.cfg.auto_cycle_duration()
                     && now.duration_since(self.last_cycle) >= interval
                 {
-                    self.advance_auto_cycle(now);
+                    self.step_visualizer(true, now, false);
                 }
 
                 let epoch_sec = now_epoch_sec();
@@ -677,7 +685,7 @@ impl ApplicationHandler for TaktlichtApp {
                     && self.cfg.auto_cycle_on_track_change()
                     && frame.as_ref().is_some_and(|f| f.track_changed)
                 {
-                    self.advance_auto_cycle(now);
+                    self.step_visualizer(true, now, false);
                 }
 
                 let mut overlay_actions = overlay::OverlayActions::default();

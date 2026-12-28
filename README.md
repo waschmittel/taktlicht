@@ -52,8 +52,8 @@ Move the mouse anytime in standalone mode to show the shortcuts bar for **3 seco
 
 | Key | Action |
 | --- | --- |
-| `←` / `→` | Previous / next visualizer (all 25) |
-| `C` / `Shift+C` | Next / previous color scheme (all 9) |
+| `←` / `→` | Previous / next enabled visualizer (also steps enabled color schemes when **Cycle Colors** is on) |
+| `C` / `Shift+C` | Next / previous enabled color scheme |
 | `D` | Cycle display look (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`) |
 | `F` | Toggle fullscreen |
 | `A` | Cycle auto-cycle mode (`Off` → `Timer` → `Track Change`) |
