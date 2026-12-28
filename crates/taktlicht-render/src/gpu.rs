@@ -436,7 +436,7 @@ impl GpuRenderer {
             inv_src_size: [1.0 / phys_w.max(1) as f32, 1.0 / phys_h.max(1) as f32],
             mode: display_mode.shader_id(),
             target_is_srgb: u32::from(self.surface_is_srgb),
-            trail_decay: 0.72,
+            trail_decay: 0.84,
             stamp_scene: 1.0,
         };
         queue.write_buffer(&self.post_uniform_buf, 0, bytemuck::bytes_of(&post_u));
