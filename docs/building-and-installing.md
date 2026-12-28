@@ -23,8 +23,8 @@ Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) triggers [`.githu
 - **Windows (x64):**
   - `Taktlicht-windows-standalone-x86_64-<ver>.exe` — Standalone desktop app.
   - `Taktlicht-windows-screensaver-x86_64-<ver>.scr` — Native Windows Screen Saver.
-- **Linux (x64):**
-  - `Taktlicht-linux-standalone-x86_64-<ver>.tar.gz` — Standalone `taktlicht` binary (also supports `--screensaver`).
+- **Linux (x64, glibc 2.31+):**
+  - `Taktlicht-linux-standalone-x86_64-<ver>.tar.gz` — Standalone `taktlicht` binary built with `cargo-zigbuild` (`x86_64-unknown-linux-gnu.2.31`; also supports `--screensaver`).
 - **Android (API 26+, `arm64-v8a`/`armeabi-v7a`/`x86_64`):**
   - `Taktlicht-android-<ver>.apk` — Dual-mode APK (standalone fullscreen launcher app + `DreamService` Screen Saver).
 

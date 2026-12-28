@@ -15,7 +15,9 @@ mod windows;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use taktlicht_render::{ARTWORK_LUMA_LEN, NowPlayingInfo};
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+use taktlicht_render::ARTWORK_LUMA_LEN;
+use taktlicht_render::NowPlayingInfo;
 
 #[derive(Debug, Default)]
 pub(crate) struct NowPlayingShared {
@@ -136,6 +138,7 @@ impl NowPlayingHandle {
 }
 
 /// Parses a single JSON line emitted by `taktlicht_nowplaying` (or the Windows helper).
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub(crate) fn parse_now_playing_json(line: &str) -> Option<NowPlayingInfo> {
     let trimmed = line.trim();
     if !trimmed.starts_with('{') {
@@ -160,6 +163,7 @@ pub(crate) fn parse_now_playing_json(line: &str) -> Option<NowPlayingInfo> {
     })
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub(crate) fn decode_luma_hex(hex: &str) -> Option<[u8; ARTWORK_LUMA_LEN]> {
     let bytes = hex.trim().as_bytes();
     if bytes.len() != ARTWORK_LUMA_LEN * 2 {
@@ -174,6 +178,7 @@ pub(crate) fn decode_luma_hex(hex: &str) -> Option<[u8; ARTWORK_LUMA_LEN]> {
     Some(out)
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 const fn hex_nibble(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
@@ -183,6 +188,7 @@ const fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn find_json_value<'a>(json: &'a str, key: &str) -> Option<&'a str> {
     let needle = format!("\"{key}\"");
     let pos = json.find(&needle)?;
@@ -191,6 +197,7 @@ fn find_json_value<'a>(json: &'a str, key: &str) -> Option<&'a str> {
     Some(rest[colon + 1..].trim_start())
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn parse_json_string(json: &str, key: &str) -> Option<String> {
     let val = find_json_value(json, key)?;
     let mut chars = val.chars();
@@ -227,6 +234,7 @@ fn parse_json_string(json: &str, key: &str) -> Option<String> {
     None
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn parse_json_f32(json: &str, key: &str) -> Option<f32> {
     let val = find_json_value(json, key)?;
     let token: String = val
@@ -236,6 +244,7 @@ fn parse_json_f32(json: &str, key: &str) -> Option<f32> {
     token.parse().ok()
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn parse_json_bool(json: &str, key: &str) -> Option<bool> {
     let val = find_json_value(json, key)?;
     if val.starts_with("true") {

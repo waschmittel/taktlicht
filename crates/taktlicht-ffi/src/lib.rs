@@ -38,6 +38,7 @@ pub struct TaktlichtEngine {
 }
 
 impl TaktlichtEngine {
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
     fn from_surface_target(
         target: wgpu::SurfaceTargetUnsafe,
         phys_w: u32,
@@ -369,7 +370,7 @@ pub unsafe extern "C" fn taktlicht_engine_create_android_window(
         return ptr::null_mut();
     };
     let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-        raw_display_handle: RawDisplayHandle::Android(AndroidDisplayHandle::new()),
+        raw_display_handle: Some(RawDisplayHandle::Android(AndroidDisplayHandle::new())),
         raw_window_handle: RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(non_null)),
     };
     match TaktlichtEngine::from_surface_target(target, phys_w, phys_h, scale, initial_epoch_secs) {

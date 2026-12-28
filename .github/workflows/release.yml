@@ -123,15 +123,28 @@ jobs:
       - name: Ensure pinned Rust toolchain
         run: rustup show active-toolchain
 
-      - name: Build & test
-        run: ./build.sh
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v2
+
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Check & test
+        run: ./scripts/check.sh
+
+      - name: Build release binary (glibc 2.31)
+        env:
+          PKG_CONFIG_ALLOW_CROSS: "1"
+        run: cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.31 -p taktlicht-desktop
 
       - name: Package Linux tarball
         run: |
           v="${{ steps.ver.outputs.version }}"
           stage="taktlicht-linux-x86_64-${v}"
           mkdir -p "$stage" out
-          cp target/release/taktlicht README.md docs/building-and-installing.md "$stage/"
+          cp target/x86_64-unknown-linux-gnu/release/taktlicht README.md docs/building-and-installing.md "$stage/"
           tar -czf "out/Taktlicht-linux-standalone-x86_64-${v}.tar.gz" "$stage"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -241,7 +254,7 @@ jobs:
           | --- | --- | --- |
           | \`Taktlicht-macos-standalone-arm64-${v}.app.zip\` | macOS 14.2+ (Apple Silicon) | Pure standalone \`Taktlicht.app\` (no Screen Saver extension); live system audio via Core Audio Tap |
           | \`Taktlicht-windows-standalone-x86_64-${v}.exe\` | Windows 10 / 11 (x64) | Standalone desktop app with native WASAPI loopback audio |
-          | \`Taktlicht-linux-standalone-x86_64-${v}.tar.gz\` | Linux (x64, Wayland/X11) | Standalone \`taktlicht\` binary (PipeWire / PulseAudio monitor); also supports \`--screensaver\` for \`hypridle\`/\`swayidle\`/\`xscreensaver\` |
+          | \`Taktlicht-linux-standalone-x86_64-${v}.tar.gz\` | Linux (x64, glibc 2.31+, Wayland/X11) | Standalone \`taktlicht\` binary (PipeWire / PulseAudio monitor); also supports \`--screensaver\` for \`hypridle\`/\`swayidle\`/\`xscreensaver\` |
           | \`Taktlicht-android-${v}.apk\` | Android 8.0+ (API 26+) | Dual-mode APK: standalone pure-black fullscreen app **and** Daydream Screen Saver |
 
           ### Native Screen Savers
