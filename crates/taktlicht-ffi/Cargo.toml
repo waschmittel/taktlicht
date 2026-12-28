@@ -1,0 +1,24 @@
+[package]
+name = "taktlicht-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "C-ABI & Android JNI native screensaver bridge wrapping taktlicht-dsp + taktlicht-render"
+
+[lib]
+name = "taktlicht_ffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+pollster.workspace = true
+taktlicht-dsp = { path = "../taktlicht-dsp" }
+taktlicht-render = { path = "../taktlicht-render" }
+wgpu.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+raw-window-handle = "0.6"
+
+# FFI boundary crate isolates all required `unsafe` FFI/surface interop from the 100%-safe core crates.
+[lints.clippy]
+all = { level = "warn", priority = -1 }

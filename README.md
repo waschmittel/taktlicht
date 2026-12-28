@@ -23,8 +23,14 @@ Every visualization is composed on **pure `#000000` black** with tight edge-to-e
 
 ## Quick Start
 
+For full prerequisites, OS packages, permissions, signing, configuration paths, troubleshooting, and uninstall steps across macOS, Windows, Linux, and Android, see **[docs/building-and-installing.md](docs/building-and-installing.md)**.
+
+### Standalone App (Non-Screensaver)
+
+Taktlicht runs as a regular windowed or borderless fullscreen OLED visualizer app on every platform (stays open continuously without exiting on mouse movement):
+
 ```bash
-# Quick launch (compiles macOS tap helper if needed and runs in release mode)
+# Quick launch in standalone desktop mode (compiles macOS tap helper if needed)
 ./scripts/run.sh
 
 # Or force synthetic demo audio to browse all 25 visualizers without playing music
@@ -33,9 +39,14 @@ Every visualization is composed on **pure `#000000` black** with tight edge-to-e
 # Full end-to-end build (tap helper, fmt/clippy/test, release binary + staged tap)
 ./build.sh
 
-# Build + package a double-clickable macOS app bundle (target/release/Taktlicht.app)
+# macOS: build & install standalone /Applications/Taktlicht.app only (no Screen Saver registered)
 ./build.sh --app
+./scripts/install-macos-saver.sh --app-only
 ```
+
+- **Windows:** `target\release\taktlicht.exe` is the standalone desktop app (native WASAPI loopback, press `F` for fullscreen).
+- **Linux:** `target/release/taktlicht` is the standalone desktop app (PipeWire / PulseAudio monitor loopback, press `F` for fullscreen).
+- **Android:** The APK includes a standalone fullscreen launcher app (`TaktlichtActivity`) alongside the `DreamService` screensaver; see [android/README.md](android/README.md).
 
 ## Keyboard Controls
 
@@ -51,15 +62,50 @@ Every visualization is composed on **pure `#000000` black** with tight edge-to-e
 | `Space` | Pause / resume animation |
 | `Esc` / `Q` | Quit |
 
-## CLI Flags (including Windows `.scr` compatibility)
+## CLI Flags (including Windows `.scr` & macOS Audio Bridge)
 
 ```bash
 taktlicht --visualizer 00 --palette studio --display oled --fullscreen
 taktlicht --demo --groove house --auto-cycle 60
 taktlicht --list                  # Print all visualizer IDs, palettes, and display modes
-taktlicht /s                      # Windows screensaver fullscreen run (exits on input)
-taktlicht /c                      # Print configuration path
+taktlicht --show-config           # Print config.toml path on this OS
+taktlicht --screensaver           # Fullscreen screensaver mode (exit on input; Linux/Windows)
+taktlicht --audio-bridge          # Headless localhost UDP audio streamer for macOS .appex (port 47620)
+taktlicht /s                      # Windows screensaver fullscreen run (alias for --screensaver)
+taktlicht /c                      # Print configuration path (alias for --show-config)
 ```
+
+## Native Screensavers (macOS, Windows, Linux, Android)
+
+### macOS Screen Saver Extension (`TaktlichtSaver.appex`)
+
+```bash
+# Build Taktlicht.app + embedded TaktlichtSaver.appex and verify signature/entitlements
+./build.sh --app
+
+# Install /Applications/Taktlicht.app and register with System Settings -> Screen Saver
+./scripts/install-macos-saver.sh
+
+# Recommended: also install the background LaunchAgent so the sandboxed screensaver
+# receives live system audio over localhost UDP (127.0.0.1:47620)
+./scripts/install-macos-saver.sh --with-audio-bridge
+```
+
+Then select **Taktlicht** in **System Settings → Wallpaper → Screen Saver** (macOS 26) or **System Settings → Screen Saver** (macOS 14–15), and click **Options…** to pick any of the 25 visualizers, 9 color schemes, 4 display modes, audio source, demo groove, or auto-cycle interval. To uninstall later, run `./scripts/install-macos-saver.sh --uninstall`.
+
+### Windows Screen Saver (`Taktlicht.scr`)
+
+```powershell
+# Builds standalone target\release\taktlicht.exe and packages target\release\Taktlicht.scr
+.\scripts\package-windows-scr.ps1
+```
+
+Right-click `target\release\Taktlicht.scr` → **Install** (or copy to `C:\Windows\System32\` from an Administrator PowerShell).
+
+### Linux & Android
+
+- **Linux:** Hook `taktlicht --screensaver` into `hypridle`, `swayidle`, or `xscreensaver` — examples in [docs/building-and-installing.md](docs/building-and-installing.md#linux-wayland--x11).
+- **Android:** See [android/README.md](android/README.md) to compile `libtaktlicht_ffi.so` with `cargo-ndk` and build the APK (contains both the standalone fullscreen app and the `DreamService` screensaver).
 
 ## Helper Scripts & Verification
 
@@ -68,10 +114,14 @@ taktlicht /c                      # Print configuration path
 | `./build.sh` | Compiles `macos/taktlicht_tap` (macOS), runs `fmt`/`clippy`/`test`, builds `taktlicht` (`--debug`, `--skip-tests`, `--app`) |
 | `./scripts/check.sh` | Runs the full local CI gate (`swiftc -warnings-as-errors`, `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`) |
 | `./scripts/run.sh [args...]` | Ensures `macos/taktlicht_tap` is up to date and runs `taktlicht` in release mode |
-| `./scripts/package-macos-app.sh` | Packages a self-contained `target/release/Taktlicht.app` bundle |
+| `./scripts/package-macos-app.sh` | Builds `libtaktlicht_ffi.a`, compiles & links `TaktlichtSaver.appex`, generates OLED icon/thumbnails, and signs `target/release/Taktlicht.app` |
+| `./scripts/verify-macos-appex.sh` | Verifies code signatures, App Sandbox & Metal/network entitlements, ObjC classes, and linked FFI symbols |
+| `./scripts/install-macos-saver.sh` | Installs `Taktlicht.app` to `/Applications` (`--app-only` for standalone app only, default registers Screen Saver, `--with-audio-bridge`, `--uninstall-bridge`, `--uninstall`) |
+| `./scripts/package-windows-scr.ps1` | Builds `target\release\taktlicht.exe` and stages `target\release\Taktlicht.scr` on Windows |
 
 ## Documentation
 
+- [docs/building-and-installing.md](docs/building-and-installing.md) — Complete build, install, permissions, config, troubleshooting, and uninstall guide for all platforms
 - [AGENTS.md](AGENTS.md) — AI coding agent instructions, invariants, and extension checklists
 - [UBIQUITOUS_LANGUAGE.md](UBIQUITOUS_LANGUAGE.md) — Domain glossary and canonical terms
 - [docs/architecture.md](docs/architecture.md) — Crate layout, dataflow, and Phase 2 screensaver FFI boundary

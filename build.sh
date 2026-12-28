@@ -68,6 +68,7 @@ if [[ "$PACKAGE_APP" -eq 1 ]]; then
     echo "Warning: --app is only supported on macOS; skipping." >&2
   else
     "$ROOT_DIR/scripts/package-macos-app.sh" --no-build
+    "$ROOT_DIR/scripts/verify-macos-appex.sh"
   fi
 fi
 

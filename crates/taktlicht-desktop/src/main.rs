@@ -1,6 +1,7 @@
 //! Taktlicht desktop reference app & Windows `.scr` screensaver runner.
 
 mod audio;
+mod audio_bridge;
 mod config;
 
 use audio::LiveAudioHandle;
@@ -72,6 +73,14 @@ struct Cli {
     /// Print config file path and exit (also triggered by Windows /c).
     #[arg(long)]
     show_config: bool,
+
+    /// Run headless local UDP audio bridge for sandboxed macOS screensaver extensions.
+    #[arg(long)]
+    audio_bridge: bool,
+
+    /// Loopback UDP port used by --audio-bridge (default: 47620).
+    #[arg(long, default_value_t = audio_bridge::DEFAULT_BRIDGE_PORT)]
+    audio_bridge_port: u16,
 }
 
 /// Translates Windows `.scr` screensaver CLI flags (`/s`, `/c`, `/p <HWND>`) into standard flags.
@@ -585,6 +594,13 @@ fn main() {
             if !path.exists() {
                 let _ = save_config(&path, &AppConfig::default());
             }
+        }
+        return;
+    }
+    if cli.audio_bridge {
+        if let Err(err) = audio_bridge::run_audio_bridge(cli.audio_bridge_port) {
+            eprintln!("Taktlicht audio bridge error: {err}");
+            std::process::exit(1);
         }
         return;
     }

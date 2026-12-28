@@ -2098,6 +2098,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "taktlicht-ffi"
+version = "0.1.0"
+dependencies = [
+ "pollster",
+ "raw-window-handle",
+ "taktlicht-dsp",
+ "taktlicht-render",
+ "wgpu",
+]
+
+[[package]]
 name = "taktlicht-render"
 version = "0.1.0"
 dependencies = [

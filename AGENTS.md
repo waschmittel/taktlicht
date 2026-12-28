@@ -23,7 +23,7 @@ swiftc -O -warnings-as-errors -module-cache-path /tmp/swift-module-cache \
 - **Formatting:** Every `.rs` edit must be `cargo fmt`-clean before finishing.
 - **Zero warnings:** Both `cargo clippy --workspace --all-targets -- -D warnings` and `swiftc -O -warnings-as-errors` must pass cleanly.
 - **Pure logic tests:** `taktlicht-dsp` and `taktlicht-render`'s `DrawList` geometry, palette contrast, corner-overlap, and shader validation tests must run headlessly with zero audio hardware and zero GPU required.
-- **Keep docs in step:** Whenever behavior, visualizers, palettes, display emulations, keybindings, CLI flags, or architecture change, update `README.md`, `AGENTS.md`, `UBIQUITOUS_LANGUAGE.md`, `docs/architecture.md`, `docs/visual-design.md`, and the relevant ADR (or add a new ADR under `docs/adr/`).
+- **Keep docs in step:** Whenever behavior, visualizers, palettes, display emulations, keybindings, CLI flags, build/install scripts, or architecture change, update `README.md`, `AGENTS.md`, `UBIQUITOUS_LANGUAGE.md`, `docs/building-and-installing.md`, `docs/architecture.md`, `docs/visual-design.md`, `docs/screensaver-notes.md`, and the relevant ADR (or add a new ADR under `docs/adr/`).
 - **Never commit or push on your own** unless the user explicitly asks.
 
 ## Toolchain & Lints
@@ -33,13 +33,14 @@ swiftc -O -warnings-as-errors -module-cache-path /tmp/swift-module-cache \
 
 ## Architecture Overview
 
-Taktlicht is a 3-crate Cargo workspace (see `docs/architecture.md` for the full file tree):
+Taktlicht is a 4-crate Cargo workspace (see `docs/architecture.md` for the full file tree):
 
 | Crate | Responsibility | Platform deps |
 | --- | --- | --- |
 | `crates/taktlicht-dsp` | Stereo PCM ring ingestion, Hann-windowed `rustfft` → 64 log-spaced stereo bands, Parseval 6-band onset flux, 100 Hz tempo-locked rhythm/beat-phase tracker (`tempo.rs`), AGC + partial-floor dynamic VU & parallax scroll lanes (`4×/2×/1×`) with fractional sub-pixel offsets, temporally smoothed sub-row `#04` oscilloscope trail, woofer spring-damper inertia, sub-second `f64` beat-delayed real-time second hand, and 4-groove synthetic demo engine. | None (pure Rust) |
 | `crates/taktlicht-render` | All 25 visualizers, 9 semantic OLED palettes, embedded Inter Display (`ExtraLight 200` / `Light 300`) clock glyph atlas & 5×7 squircle clock, instanced SDF + glyph `DrawList`, WGSL shaders (`prims.wgsl` + `post.wgsl`), and `wgpu` GPU pipeline (OLED Pure, CRT, CRT + Phosphor, VFD). | `wgpu`, `ab_glyph` (no windowing, no audio) |
-| `crates/taktlicht-desktop` | Cross-platform desktop runner (`winit` 0.30), CLI & Windows `.scr` flags (`/s`, `/p`, `/c`), TOML config persistence, hotkeys, auto-cycle, screensaver exit-on-input, macOS `taktlicht_tap` subprocess reader, and Windows/Linux `cpal` loopback capture. | OS audio + windowing |
+| `crates/taktlicht-ffi` | C-ABI (`include/taktlicht.h`, `staticlib` + `cdylib`) native screensaver bridge wrapping `Analyzer` + `GpuRenderer` over raw `CAMetalLayer*` (macOS `.appex`) and `ANativeWindow*` (Android `DreamService`), plus catalog introspection for native settings sheets. Only crate allowed to use `unsafe`. | `wgpu`, raw surface handles |
+| `crates/taktlicht-desktop` | Cross-platform desktop runner (`winit` 0.30), CLI & Windows `.scr` flags (`/s`, `/p`, `/c`), headless `--audio-bridge` local UDP streamer for sandboxed macOS screensavers, TOML config persistence, hotkeys, auto-cycle, screensaver exit-on-input, macOS `taktlicht_tap` subprocess reader, and Windows/Linux `cpal` loopback capture. | OS audio + windowing |
 
 ## Critical Invariants (Read Before Editing)
 

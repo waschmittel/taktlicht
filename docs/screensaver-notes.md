@@ -9,34 +9,32 @@ Hard-won technical notes for Phase 1 (desktop runner + Windows `.scr` + macOS ta
 - Requires **System Audio Recording Only** permission (`System Settings → Privacy & Security → Screen & System Audio Recording`).
 - Streams a single JSON header line to `stderr` (`{"sample_rate": 48000, "channels": 2, "format": "f32le"}`) followed by aligned `f32le` PCM frames on `stdout` using `writeAll` so pipe writes never split a 4-byte float sample.
 
-### Native `.saver` & `.appex` Screensaver Gotchas (Phase 2)
-Learned from `starfield/macos`:
-1. **`arm64e` slice required for `.saver`:** On Apple Silicon, `legacyScreenSaver` is `arm64e`; a plain `arm64` `.saver` fails to load silently. Build universal `arm64e + x86_64` for `.saver`, and `arm64 + x86_64` for `.appex`.
-2. **Never use `WKWebView`:** The macOS screensaver host marks web views hidden, suspending `requestAnimationFrame` and rendering black after seconds. Use native Metal (`wgpu` over `CAMetalLayer`).
-3. **Frame pacing:** Drive frames via per-screen `CAMetalDisplayLink` (macOS 14+) rather than `CADisplayLink` + blocking `nextDrawable()`, so 60/120/144 Hz ProMotion displays stay stutter-free.
-4. **`legacyScreenSaver` view leaks:** Since macOS 14, `legacyScreenSaver` retains stopped `ScreenSaverView` instances and often skips `stopAnimation`; listen for `com.apple.screensaver.willstop` and tear down GPU swapchains/textures immediately to avoid multi-GB memory leaks.
-5. **App extension (`.appex` inside `.app`)** avoids `legacyScreenSaver` leaks, though `com.apple.screensaver` is undocumented for third parties and runs sandboxed.
-6. **Sandbox vs. Core Audio Tap permission:** Sandboxed `.saver`/`.appex` processes struggle to prompt for or retain Core Audio Tap TCC permissions. The clean Phase 2 pattern is a tiny companion menu-bar/LaunchAgent helper holding the Core Audio Tap permission and streaming 64-band FFT summaries (~15 KB/s) over a local Unix socket to the `.saver`/`.appex` (which falls back gracefully to calm clock/demo mode if the helper isn't running).
-7. **Reloading after install:** Run `killall legacyScreenSaver WallpaperAgent` so macOS loads the updated binary.
+### Native `.appex` Screensaver Implementation (`macos/saver/`)
+Learned from `starfield/macos` and implemented in Phase 2:
+1. **Why `.appex` over legacy `.saver`:** On Apple Silicon, `legacyScreenSaver` is `arm64e` (not shipped as a prebuilt stable Rust target) and leaks stopped `ScreenSaverView` instances. The modern `.appex` extension (`Taktlicht.app/Contents/PlugIns/TaktlichtSaver.appex`) runs in its own `arm64` process, links cleanly against `libtaktlicht_ffi.a`, and is cleanly deallocated by `WallpaperAgent`.
+2. **Never use `WKWebView`:** The macOS screensaver host marks web views hidden, suspending `requestAnimationFrame`. Taktlicht renders natively via `wgpu` Metal over `CAMetalLayer`.
+3. **ProMotion frame pacing with `wgpu`:** `TaktlichtSaverView` drives frames via macOS 14+ per-screen `NSView.displayLink(target:selector:)` rather than `CAMetalDisplayLink` so `wgpu`'s `Surface::get_current_texture()` cleanly owns `CAMetalDrawable` acquisition without double-popping drawables.
+4. **Leak-safe GPU teardown:** `TaktlichtSaverView` listens for `com.apple.screensaver.willstop`, `stopAnimation()`, and `viewDidMoveToWindow(nil)`, calling `taktlicht_engine_destroy()` immediately to release all Metal textures and swapchains.
+5. **Sandboxed live audio bridge:** Sandboxed `.appex` extensions cannot hold Core Audio Tap TCC permissions directly. `taktlicht --audio-bridge` (optionally installed as a user LaunchAgent via `scripts/install-macos-saver.sh --with-audio-bridge`) captures system audio in the user session and streams compact `TKLT` stereo `f32le` UDP datagrams (`127.0.0.1:47620`) only while audio is active; `AudioBridgeReceiver.shared` fans packets out to all displays inside the extension process, with automatic Demo Groove or clock-only fallback when offline.
+6. **Reloading after install:** Run `killall WallpaperAgent` (handled automatically by `scripts/install-macos-saver.sh`).
 
 ## Windows (10 / 11)
 
-- **System audio loopback:** Native WASAPI loopback (`AUDCLNT_STREAMFLAGS_LOOPBACK`) requires **zero** special permissions and works out of the box via `cpal` (or direct `IAudioClient` if targeting an even smaller binary).
-- **`.scr` packaging:** A Windows screensaver is a standard `.exe` renamed to `Taktlicht.scr` handling:
-  - `/s` — run fullscreen borderless topmost; exit on key press, mouse click, mouse move `> 6 px` (after a `500 ms` grace period), or focus loss.
-  - `/p <HWND>` — preview inside the Screen Saver Settings miniature window.
-  - `/c` (or `/c:<HWND>`) — open configuration dialog / config file.
-- `taktlicht-desktop` parses `/s`, `/p`, `/c` flags natively so the compiled Windows binary can be renamed directly to `Taktlicht.scr`.
+- **System audio loopback:** Native WASAPI loopback (`AUDCLNT_STREAMFLAGS_LOOPBACK`) requires **zero** special permissions and works out of the box via `cpal`.
+- **Standalone app & `.scr` packaging:** `target\release\taktlicht.exe` is the standalone (non-screensaver) desktop visualizer app. `scripts/package-windows-scr.ps1` copies it to `target\release\Taktlicht.scr`, which handles Windows screensaver CLI flags:
+  - `/s` — run fullscreen borderless topmost (`--screensaver`); exit on key press, mouse click, or mouse move `> 6 px` (after a `500 ms` grace period).
+  - `/c` (or `/c:<HWND>`) — currently prints the `config.toml` path (`--show-config`); interactive changes made in standalone `taktlicht.exe` are automatically saved to the same `config.toml` file.
+  - `/p <HWND>` — currently strips the preview `HWND` argument and opens a normal window (native Win32 child-HWND embedding inside the Screen Saver Settings miniature preview box is a planned future refinement).
 - Per-monitor pacing: flip-model swap chain (`wgpu::PresentMode::AutoVsync`) paces cleanly to each monitor's refresh rate (60/120/144 Hz).
 
 ## Linux (Wayland & X11)
 
 - **System audio loopback:** PipeWire (default on modern Fedora/Ubuntu/Arch) and PulseAudio expose monitor devices (`*.monitor` / default sink monitor) directly through `cpal` / ALSA-PipeWire without extra permissions.
-- **Screensaver integration:** Run fullscreen via `winit` (`--fullscreen --screensaver`) or hook into XScreenSaver/Wayland idle daemons (`swayidle` / `hypridle`).
+- **Standalone & screensaver integration:** Run `taktlicht` normally for windowed/fullscreen use, or `taktlicht --screensaver` from XScreenSaver or Wayland idle daemons (`swayidle` / `hypridle`).
 
 ## Android (Phase 2)
 
-- **Screensaver lifecycle:** Implement a Kotlin `DreamService` (Daydream screensaver) hosting a `SurfaceView`, passing its `ANativeWindow` into `taktlicht-render`'s `wgpu` surface (Vulkan / GLES3) via JNI.
+- **Dual-mode APK (`android/`):** A single Gradle project ships both a standalone non-screensaver fullscreen launcher app (`TaktlichtActivity`) and an Android Daydream Screen Saver (`TaktlichtDreamService`), sharing `TaktlichtSurfaceController` (`SurfaceView` + `Choreographer` + `ANativeWindow` → `taktlicht-ffi` Vulkan/GLES3) and `TaktlichtPrefs` (`SharedPreferences`).
 - **Audio capture:**
-  - `android.media.audiofx.Visualizer(0)` attaches to the global output mix with `RECORD_AUDIO` permission (zero per-launch consent dialog, ideal for unattended Daydream screensavers).
-  - `AudioPlaybackCaptureConfiguration` (Android 10+) provides raw PCM when running as an interactive fullscreen app (requires `MediaProjection` consent and respects app opt-out flags).
+  - `android.media.audiofx.Visualizer(0)` attaches to the global output mix with `RECORD_AUDIO` permission (zero per-launch consent dialog, ideal for unattended Daydream screensavers). Launching `TaktlichtActivity` once prompts for `RECORD_AUDIO`, enabling live audio for both the standalone app and the Screen Saver.
+  - `AudioPlaybackCaptureConfiguration` (Android 10+) is an optional future path for raw PCM in interactive app mode (requires `MediaProjection` consent and respects app opt-out flags).

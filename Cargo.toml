@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/taktlicht-dsp",
     "crates/taktlicht-render",
+    "crates/taktlicht-ffi",
     "crates/taktlicht-desktop",
 ]
 

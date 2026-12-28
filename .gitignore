@@ -5,3 +5,8 @@ macos/build/
 macos/taktlicht_tap
 .scratch/
 config.toml
+android/.gradle/
+android/local.properties
+android/app/build/
+android/app/.cxx/
+android/app/src/main/jniLibs/

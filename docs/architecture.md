@@ -14,14 +14,33 @@ taktlicht/
 ├── scripts/
 │   ├── check.sh                       # Full local CI check (swiftc, fmt, clippy, cargo test)
 │   ├── run.sh                         # Ensure macOS tap helper is built and run release binary
-│   └── package-macos-app.sh           # Packages self-contained target/release/Taktlicht.app bundle
+│   ├── package-macos-app.sh           # Packages Taktlicht.app + embedded TaktlichtSaver.appex
+│   ├── verify-macos-appex.sh          # Verifies code signatures, entitlements, ObjC classes & FFI
+│   ├── install-macos-saver.sh         # Installs Taktlicht.app, registers .appex, optional audio bridge LaunchAgent
+│   └── package-windows-scr.ps1        # Builds & stages Windows Taktlicht.scr screensaver
 ├── macos/
-│   └── taktlicht_tap.swift            # macOS 14.2+ Core Audio global system stereo tap helper
+│   ├── taktlicht_tap.swift            # macOS 14.2+ Core Audio global system stereo tap helper
+│   └── saver/                         # Native macOS .appex screensaver extension (Swift -> libtaktlicht_ffi.a)
+│       ├── TaktlichtSaverView.swift   # ScreenSaverView + CAMetalLayer + displayLink + leak-safe teardown
+│       ├── AudioBridgeReceiver.swift  # Shared 127.0.0.1:47620 UDP PCM fan-out for multi-monitor .appex
+│       ├── ConfigSheet.swift          # Native AppKit options sheet populated from taktlicht-ffi catalog
+│       ├── TaktlichtExtension.swift   # ScreenSaverExtension / ViewController / ConfigViewController
+│       ├── BridgingHeader.h           # Imports ScreenSaverPrivate.h + taktlicht.h
+│       ├── ScreenSaverPrivate.h       # Private macOS 14+ ScreenSaver.framework appex declarations
+│       ├── Info.plist                 # com.apple.screensaver extension metadata
+│       ├── Extension.entitlements     # App Sandbox + CARenderServer + localhost UDP bridge
+│       └── make-assets.swift          # Generates OLED AppIcon.icns and System Settings thumbnails
+├── android/                           # Android DreamService (Daydream) Kotlin + NDK JNI shell
+│   ├── README.md                      # cargo-ndk + Android Studio build guide
+│   └── app/src/main/
+│       ├── AndroidManifest.xml        # BIND_DREAM_SERVICE + RECORD_AUDIO declaration
+│       ├── cpp/                       # taktlicht_jni.c + CMakeLists.txt wrapping taktlicht.h
+│       └── java/dev/taktlicht/dream/  # TaktlichtDreamService.kt + TaktlichtNative.kt
 ├── docs/
 │   ├── architecture.md                # This file
 │   ├── visual-design.md               # OLED design system & guide for adding new visualizers
 │   ├── screensaver-notes.md           # macOS / Windows / Linux / Android screensaver notes
-│   └── adr/                           # Architecture Decision Records (0001–0005)
+│   └── adr/                           # Architecture Decision Records (0001–0006)
 └── crates/
     ├── taktlicht-dsp/                 # Pure Rust audio DSP & physics (zero GPU/OS deps)
     │   └── src/
@@ -47,9 +66,13 @@ taktlicht/
     │           ├── scrolling.rs       # #31b, #32, #33
     │           ├── beat.rs            # #08, #36, #37, #39, #42
     │           └── clocks.rs          # #30, #38, #44, #45, #46, #47, #49, #50, #51, #52
-    └── taktlicht-desktop/             # Cross-platform desktop app + Windows .scr runner
+    ├── taktlicht-ffi/                 # C-ABI & JNI native screensaver bridge (staticlib + cdylib)
+    │   ├── include/taktlicht.h        # Stable C header shared by macOS Swift & Android NDK JNI
+    │   └── src/lib.rs                 # TaktlichtEngine over CAMetalLayer / ANativeWindow + catalog API
+    └── taktlicht-desktop/             # Cross-platform desktop app, Windows .scr & --audio-bridge
         └── src/
-            ├── main.rs                # winit 0.30 loop, CLI + Windows /s /p /c flags, hotkeys
+            ├── main.rs                # winit 0.30 loop, CLI + Windows /s /p /c + --audio-bridge
+            ├── audio_bridge.rs        # Headless 127.0.0.1:47620 UDP PCM streamer for sandboxed .appex
             ├── config.rs              # TOML user preferences (~/.config/taktlicht/config.toml)
             └── audio/
                 ├── mod.rs             # Shared stereo PCM ring queue & backend selection
@@ -81,10 +104,10 @@ taktlicht/
                                                                 └─► post.wgsl → Swapchain
 ```
 
-## Phase 2 Native Screensaver Boundary
+## Native Screensaver Integration (Phase 2)
 
-`taktlicht-dsp` and `taktlicht-render` deliberately depend on **zero** windowing (`winit`) or OS audio (`cpal`) crates. Phase 2 native shells wrap them cleanly:
+`taktlicht-dsp` and `taktlicht-render` depend on **zero** windowing (`winit`) or OS audio (`cpal`) crates. `crates/taktlicht-ffi` exposes them cleanly over `include/taktlicht.h`:
 
-- **macOS `.saver` / `.appex`:** Swift `ScreenSaverView` / `WallpaperExtension` creates a `CAMetalLayer` driven by `CAMetalDisplayLink` and calls into a tiny C-ABI crate wrapping `Analyzer` + `GpuRenderer` (`wgpu::SurfaceTargetUnsafe::CoreAnimationLayer`). Audio comes either directly from Core Audio Process Tap (standalone/host app) or via a local Unix socket from a tiny menu-bar tap helper (when running inside macOS's sandboxed `legacyScreenSaver.appex`).
-- **Windows `.scr`:** `taktlicht-desktop` already parses `/s`, `/p`, `/c` and exits on input after a 500 ms grace period; renaming the release `.exe` to `Taktlicht.scr` works out of the box with native WASAPI loopback.
-- **Android `DreamService`:** Kotlin `DreamService` passes `ANativeWindow` to `wgpu` via JNI and feeds `Analyzer` from `android.media.audiofx.Visualizer(0)` or `AudioPlaybackCapture`.
+- **macOS `.appex` (`macos/saver/`):** `Taktlicht.app` embeds `Contents/PlugIns/TaktlichtSaver.appex`, a sandboxed `arm64` Swift `ScreenSaverExtension` linked against `libtaktlicht_ffi.a`, hosting `CAMetalLayer` paced by macOS 14+ per-screen `NSView.displayLink`. Optional `taktlicht --audio-bridge` (user LaunchAgent) streams active stereo PCM over `127.0.0.1:47620` UDP so the sandboxed screensaver visualizes live system audio.
+- **Windows `.scr` (`scripts/package-windows-scr.ps1`):** `taktlicht-desktop` handles `/s`, `/p`, `/c` and exits on input after a 500 ms grace period; packaging `taktlicht.exe` as `Taktlicht.scr` works out of the box with native WASAPI loopback.
+- **Android `DreamService` (`android/`):** Kotlin `TaktlichtDreamService` hosts a `SurfaceView` paced by `Choreographer`, bridges `ANativeWindow*` to `libtaktlicht_ffi.so` via `taktlicht_jni.c`, and captures global output mix audio via `android.media.audiofx.Visualizer(0)`.

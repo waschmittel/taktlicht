@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Packages a self-contained macOS Taktlicht.app bundle at target/release/Taktlicht.app.
+# Packages a self-contained macOS Taktlicht.app bundle at target/release/Taktlicht.app,
+# including the native TaktlichtSaver.appex screensaver app extension linked to libtaktlicht_ffi.a.
+#
 # Usage:
-#   ./scripts/package-macos-app.sh             # Builds release binary + tap helper, then packages .app
-#   ./scripts/package-macos-app.sh --no-build  # Packages existing target/release/taktlicht + macos/taktlicht_tap
+#   ./scripts/package-macos-app.sh             # Builds release binary, libtaktlicht_ffi.a, tap helper, and .app/.appex
+#   ./scripts/package-macos-app.sh --no-build  # Packages existing release artifacts
+#   SIGN_ID="Developer ID Application: ..." ./scripts/package-macos-app.sh
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
@@ -29,25 +32,71 @@ if [[ "$NO_BUILD" -eq 0 ]]; then
   "$ROOT_DIR/build.sh" --skip-tests
 fi
 
+echo "==> Building libtaktlicht_ffi.a (release)..."
+cargo build --release -p taktlicht-ffi
+
 BIN="target/release/taktlicht"
 TAP="macos/taktlicht_tap"
-if [[ ! -x "$BIN" ]]; then
-  echo "Error: $BIN not found. Run ./build.sh first." >&2
-  exit 1
-fi
-if [[ ! -x "$TAP" ]]; then
-  echo "Error: $TAP not found. Run ./build.sh first." >&2
-  exit 1
-fi
+FFI_LIB="target/release/libtaktlicht_ffi.a"
+for req in "$BIN" "$TAP" "$FFI_LIB"; do
+  if [[ ! -f "$req" ]]; then
+    echo "Error: $req not found. Run ./build.sh first." >&2
+    exit 1
+  fi
+done
 
+ARCH="$(uname -m)"
 VERSION="$(awk -F'"' '/^version *=/{print $2; exit}' Cargo.toml)"
 APP_DIR="target/release/Taktlicht.app"
-rm -rf "$APP_DIR"
-mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+APPEX_DIR="$APP_DIR/Contents/PlugIns/TaktlichtSaver.appex"
+ASSET_TMP="target/release/taktlicht-assets-tmp"
+
+rm -rf "$APP_DIR" "$ASSET_TMP"
+mkdir -p \
+  "$APP_DIR/Contents/MacOS" \
+  "$APP_DIR/Contents/Resources" \
+  "$APPEX_DIR/Contents/MacOS" \
+  "$APPEX_DIR/Contents/Resources" \
+  "$ASSET_TMP"
+
+echo "==> Generating OLED app icon and Screen Saver picker thumbnails..."
+swiftc -O -warnings-as-errors \
+  -module-cache-path /tmp/swift-module-cache \
+  macos/saver/make-assets.swift -o "$ASSET_TMP/make-assets" \
+  -framework AppKit -framework Foundation
+"$ASSET_TMP/make-assets" "$ASSET_TMP"
+
+echo "==> Compiling native macOS Screen Saver extension (TaktlichtSaver.appex, $ARCH)..."
+swiftc -O -warnings-as-errors \
+  -module-cache-path /tmp/swift-module-cache \
+  -module-name TaktlichtSaver \
+  -target "${ARCH}-apple-macos14.2" \
+  -parse-as-library \
+  -application-extension \
+  -import-objc-header macos/saver/BridgingHeader.h \
+  macos/saver/AudioBridgeReceiver.swift \
+  macos/saver/ConfigSheet.swift \
+  macos/saver/TaktlichtSaverView.swift \
+  macos/saver/TaktlichtExtension.swift \
+  "$FFI_LIB" \
+  -framework ScreenSaver \
+  -framework AppKit \
+  -framework Metal \
+  -framework QuartzCore \
+  -framework CoreGraphics \
+  -framework CoreFoundation \
+  -framework IOKit \
+  -framework Foundation \
+  -Xlinker -e -Xlinker _NSExtensionMain \
+  -o "$APPEX_DIR/Contents/MacOS/TaktlichtSaver"
+
+cp macos/saver/Info.plist "$APPEX_DIR/Contents/Info.plist"
+cp "$ASSET_TMP/thumbnail.png" "$ASSET_TMP/thumbnail@2x.png" "$APPEX_DIR/Contents/Resources/"
 
 cp "$BIN" "$APP_DIR/Contents/MacOS/taktlicht"
 cp "$TAP" "$APP_DIR/Contents/MacOS/taktlicht_tap"
 chmod +x "$APP_DIR/Contents/MacOS/taktlicht" "$APP_DIR/Contents/MacOS/taktlicht_tap"
+cp "$ASSET_TMP/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -60,6 +109,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <string>Taktlicht</string>
     <key>CFBundleExecutable</key>
     <string>taktlicht</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>dev.taktlicht.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -71,7 +122,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>${VERSION}</string>
+    <string>1</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.music</string>
     <key>LSMinimumSystemVersion</key>
@@ -84,4 +135,12 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "==> Packaged $APP_DIR (v${VERSION})"
+rm -rf "$ASSET_TMP"
+
+# Sign inside-out (never --deep on the outer app, which would strip the extension's sandbox entitlements).
+SIGN_ID="${SIGN_ID:--}"
+codesign --force --sign "$SIGN_ID" "$APP_DIR/Contents/MacOS/taktlicht_tap"
+codesign --force --sign "$SIGN_ID" --entitlements macos/saver/Extension.entitlements "$APPEX_DIR"
+codesign --force --sign "$SIGN_ID" "$APP_DIR"
+
+echo "==> Packaged $APP_DIR + embedded TaktlichtSaver.appex (v${VERSION}, ${ARCH})"
