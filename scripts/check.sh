@@ -12,6 +12,11 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     -module-cache-path /tmp/swift-module-cache \
     macos/taktlicht_tap.swift -o macos/taktlicht_tap \
     -framework CoreAudio -framework Foundation
+  echo "==> Checking macos/taktlicht_nowplaying.swift (-warnings-as-errors)..."
+  swiftc -O -warnings-as-errors -emit-library \
+    -module-cache-path /tmp/swift-module-cache \
+    macos/taktlicht_nowplaying.swift -o macos/libtaktlicht_nowplaying.dylib \
+    -framework AppKit -framework CoreGraphics -framework Foundation
 fi
 
 echo "==> cargo fmt --check"

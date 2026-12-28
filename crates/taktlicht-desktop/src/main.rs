@@ -4,6 +4,7 @@ mod audio;
 mod audio_bridge;
 mod config;
 mod keep_awake;
+mod now_playing;
 mod overlay;
 
 use audio::LiveAudioHandle;
@@ -13,6 +14,7 @@ use config::{
     AppConfig, AutoCycleMode, MAX_AUTO_CYCLE_MINUTES, default_config_path, load_config, save_config,
 };
 use keep_awake::KeepAwakeGuard;
+use now_playing::NowPlayingHandle;
 use overlay::DesktopOverlay;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -87,6 +89,10 @@ struct Cli {
     /// Also advance the color scheme (through enabled palettes) whenever auto-cycling visualizers.
     #[arg(long)]
     cycle_palettes: bool,
+
+    /// Hide the Horizon Baseline Strip (Now Playing track info & squircle cover art).
+    #[arg(long)]
+    no_now_playing: bool,
 
     /// Frequency band count for #00 Vertical Squircle Spectrum VU (8..48).
     #[arg(long)]
@@ -185,6 +191,9 @@ struct TaktlichtApp {
 
     analyzer: Analyzer,
     live_audio: Option<LiveAudioHandle>,
+    now_playing: Option<NowPlayingHandle>,
+    last_track_change_seq: u64,
+    now_playing_strip_visible: bool,
     _keep_awake: Option<KeepAwakeGuard>,
     pcm_scratch: Vec<f32>,
     draw_list: DrawList,
@@ -225,6 +234,9 @@ impl TaktlichtApp {
         if cli.cycle_palettes {
             cfg.cycle_palettes_with_visualizer = true;
         }
+        if cli.no_now_playing {
+            cfg.show_now_playing = false;
+        }
         if let Some(bands) = cli.bands {
             cfg.vu_bands = bands.clamp(8, 48);
         }
@@ -262,6 +274,12 @@ impl TaktlichtApp {
             None
         };
 
+        let now_playing = if !config_only_mode {
+            NowPlayingHandle::try_start()
+        } else {
+            None
+        };
+
         let now = Instant::now();
         Self {
             cfg,
@@ -276,6 +294,9 @@ impl TaktlichtApp {
             modifiers: ModifiersState::empty(),
             analyzer: Analyzer::new(48_000, now_epoch_sec()),
             live_audio,
+            now_playing,
+            last_track_change_seq: 0,
+            now_playing_strip_visible: false,
             _keep_awake: keep_awake,
             pcm_scratch: Vec::with_capacity(8192),
             draw_list: DrawList::with_capacity(2048),
@@ -611,6 +632,16 @@ impl ApplicationHandler for TaktlichtApp {
                             self.persist_config();
                             self.update_title();
                         }
+                        "n" => {
+                            self.cfg.show_now_playing = !self.cfg.show_now_playing;
+                            if let Some(gpu) = &mut self.gpu {
+                                gpu.renderer.reset_trails();
+                                if !self.now_playing_strip_visible {
+                                    gpu.overlay.notify_mouse_moved(Instant::now());
+                                }
+                            }
+                            self.persist_config();
+                        }
                         "f" => {
                             if let Some(gpu) = &self.gpu {
                                 if gpu.window.fullscreen().is_some() {
@@ -680,12 +711,44 @@ impl ApplicationHandler for TaktlichtApp {
                     Some(self.analyzer.step_live(step_dt, epoch_sec))
                 };
 
-                if !self.config_only_mode
-                    && !self.paused
-                    && self.cfg.auto_cycle_on_track_change()
-                    && frame.as_ref().is_some_and(|f| f.track_changed)
-                {
-                    self.step_visualizer(true, now, false);
+                let os_track = if !self.config_only_mode && self.cfg.show_now_playing {
+                    self.now_playing.as_ref().and_then(|np| np.snapshot(now))
+                } else {
+                    None
+                };
+                let live_track = os_track.clone().or_else(|| {
+                    if !self.config_only_mode && self.demo_mode && self.cfg.show_now_playing {
+                        Some(demo_now_playing(
+                            self.demo_groove,
+                            self.started_at.elapsed().as_secs_f32(),
+                            !self.paused,
+                        ))
+                    } else {
+                        None
+                    }
+                });
+                let real_track_changed = self
+                    .now_playing
+                    .as_ref()
+                    .is_some_and(|np| np.take_track_changed(&mut self.last_track_change_seq));
+
+                if !self.config_only_mode && !self.paused && self.cfg.auto_cycle_on_track_change() {
+                    let should_cycle = if os_track.is_some() {
+                        real_track_changed
+                    } else {
+                        frame.as_ref().is_some_and(|f| f.track_changed)
+                    };
+                    if should_cycle {
+                        self.step_visualizer(true, now, false);
+                    }
+                }
+
+                let strip_now_visible = live_track.is_some();
+                if strip_now_visible != self.now_playing_strip_visible {
+                    self.now_playing_strip_visible = strip_now_visible;
+                    if let Some(gpu) = &mut self.gpu {
+                        gpu.renderer.reset_trails();
+                    }
                 }
 
                 let mut overlay_actions = overlay::OverlayActions::default();
@@ -696,14 +759,34 @@ impl ApplicationHandler for TaktlichtApp {
                     let logical_h = (gpu.surface_config.height as f32 / scale).max(1.0);
 
                     if let Some(frame) = frame {
+                        let palette = self.cfg.palette.palette();
+                        let strip_h = if live_track.is_some() {
+                            taktlicht_render::now_playing::strip_height(logical_h)
+                        } else {
+                            0.0
+                        };
                         let ctx = RenderContext {
                             width: logical_w,
-                            height: logical_h,
+                            height: (logical_h - strip_h).max(4.0),
                             clock: local_clock_time(),
-                            palette: self.cfg.palette.palette(),
+                            palette,
                             vu_bands: self.cfg.vu_bands,
                         };
                         render_visualizer(self.cfg.visualizer, &mut self.draw_list, &frame, &ctx);
+                        if let Some(track) = &live_track
+                            && strip_h > 0.0
+                        {
+                            taktlicht_render::now_playing::draw_horizon_strip(
+                                &mut self.draw_list,
+                                track,
+                                frame.beat,
+                                &palette,
+                                logical_w,
+                                logical_h,
+                                strip_h,
+                                self.started_at.elapsed().as_secs_f32(),
+                            );
+                        }
                     } else {
                         self.draw_list.clear();
                     }
@@ -796,6 +879,40 @@ fn local_clock_time() -> ClockTime {
     ClockTime {
         hour: now.hour() as u8,
         minute: now.minute() as u8,
+    }
+}
+
+fn demo_now_playing(
+    groove: GrooveKind,
+    elapsed: f32,
+    is_playing: bool,
+) -> taktlicht_render::NowPlayingInfo {
+    const DEMO_DUR: f32 = 240.0;
+    let mut art = [0u8; taktlicht_render::ARTWORK_LUMA_LEN];
+    for y in 0..16usize {
+        for x in 0..16usize {
+            let dx = x as f32 - 7.5;
+            let dy = y as f32 - 7.5;
+            let r = dx.hypot(dy);
+            let luma = if (r - 6.0).abs() < 1.15 || (r - 3.3).abs() < 0.95 {
+                215u8
+            } else if r < 1.4 {
+                245u8
+            } else if r < 6.0 {
+                72u8
+            } else {
+                0u8
+            };
+            art[y * 16 + x] = luma;
+        }
+    }
+    taktlicht_render::NowPlayingInfo {
+        title: format!("{} Demo", groove.display_name()),
+        artist: "Taktlicht".to_string(),
+        elapsed_secs: elapsed.rem_euclid(DEMO_DUR),
+        duration_secs: DEMO_DUR,
+        is_playing,
+        artwork_luma: Some(art),
     }
 }
 

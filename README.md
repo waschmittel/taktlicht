@@ -18,6 +18,7 @@ Every visualization sits on true `#000000` black with no inactive background clu
 - **Musical beat tracking:** Locks onto the song's real rhythm rather than flashing on every drum hit, gently pulsing clock colons and advancing `#47`'s analog second hand in time with the music.
 - **9 color schemes:** Studio Green, Monochrome, Warm Amber, Synthwave, VFD Cyan-Mint, P31 Phosphor, Crimson Night, Nordic Ice, and Sunset Heat.
 - **4 display looks:** `OLED Pure`, `CRT`, `CRT + Phosphor` (subtle phosphor trail), and `VFD` (retro vacuum fluorescent display).
+- **Now Playing Horizon Strip:** Optional zero-overlap bottom strip pairing a `16×16` Squircle Matrix cover-art grid, `5×7` Squircle Dot-Matrix track readout, and a `1 px` horizon progress hairline rendered inside the same OLED/CRT/VFD shader pass (toggleable via `N`, `--no-now-playing`, or the Configuration Dialog; also drives exact track-change auto-cycling when active).
 - **Live system audio—no virtual drivers required:** Reacts directly to whatever is playing on your machine (macOS 14.2+, Windows, Linux, Android), plus 4 built-in demo grooves (`House`, `Jazz`, `Synthwave`, `Ambient`) when you just want to browse or test.
 - **Standalone app or native screensaver:** Run Taktlicht anytime in a window or fullscreen, or install it as your system screensaver with full configuration (including minute-based auto-cycling and choosing which visualizers to include or omit).
 
@@ -57,6 +58,7 @@ Move the mouse anytime in standalone mode to show the shortcuts bar for **3 seco
 | `D` | Cycle display look (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`) |
 | `F` | Toggle fullscreen |
 | `A` | Cycle auto-cycle mode (`Off` → `Timer` → `Track Change`) |
+| `N` | Toggle the Horizon Baseline Strip (Now Playing track info & squircle cover art) |
 | `O` / `,` / `Cmd+,` (`Ctrl+,`) | Open / close the **Configuration Dialog** (all options, timer or track-change auto-cycle, visualizer & color scheme cycle selection) |
 | `Space` | Pause / resume |
 | `Esc` / `Q` | Close dialog or quit |
@@ -91,6 +93,7 @@ Right-click `target\release\Taktlicht.scr` → **Install** (or copy to `C:\Windo
 taktlicht --visualizer 00 --palette studio --display oled --fullscreen
 taktlicht --demo --groove house --auto-cycle 5    # Cycle enabled visualizers every 5 minutes (0 = off)
 taktlicht --auto-cycle-track-change --cycle-palettes  # Cycle visualizers & selected color schemes on track changes
+taktlicht --no-now-playing        # Hide the Horizon Baseline Strip (Now Playing track info & cover matrix)
 taktlicht --config                # Open the Configuration Dialog directly
 taktlicht --list                  # List all visualizers, palettes, and display looks
 taktlicht --show-config           # Print config.toml path

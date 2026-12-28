@@ -244,23 +244,30 @@ fn draw_shortcuts_hud(ctx: &egui::Context, cfg: &AppConfig, demo_mode: bool, alp
             format!("Cycle: Track ({}/25){}", cfg.enabled_count(), pal_suffix)
         }
     };
+    let track_text = if cfg.show_now_playing {
+        "Track: On"
+    } else {
+        "Track: Off"
+    };
     let status_line = if demo_mode {
         format!(
-            "#{} {}  |  {}  |  {}  |  Demo  |  {}",
+            "#{} {}  |  {}  |  {}  |  Demo  |  {}  |  {}",
             cfg.visualizer.code(),
             cfg.visualizer.display_name(),
             cfg.palette.display_name(),
             cfg.display.display_name(),
-            cycle_text
+            cycle_text,
+            track_text
         )
     } else {
         format!(
-            "#{} {}  |  {}  |  {}  |  {}",
+            "#{} {}  |  {}  |  {}  |  {}  |  {}",
             cfg.visualizer.code(),
             cfg.visualizer.display_name(),
             cfg.palette.display_name(),
             cfg.display.display_name(),
-            cycle_text
+            cycle_text,
+            track_text
         )
     };
 
@@ -284,6 +291,7 @@ fn draw_shortcuts_hud(ctx: &egui::Context, cfg: &AppConfig, demo_mode: bool, alp
                                 ("C", "Palette"),
                                 ("D", "Display"),
                                 ("A", "Auto-Cycle"),
+                                ("N", "Track Info"),
                                 ("F", "Fullscreen"),
                                 ("Space", "Pause"),
                                 ("O / ,", "Config"),
@@ -470,7 +478,7 @@ fn draw_config_dialog(
                         AutoCycleMode::TrackChange => {
                             ui.label(
                                 RichText::new(
-                                    "Cycles when an inter-track silence gap (~1.2 s) is detected",
+                                    "Cycles on actual track changes when Now Playing is shown, or ~1.2 s silence gaps otherwise",
                                 )
                                 .size(12.0)
                                 .color(Color32::from_rgb(140, 148, 160)),
@@ -490,6 +498,20 @@ fn draw_config_dialog(
                     .changed()
                 {
                     actions.config_changed = true;
+                }
+                ui.end_row();
+
+                // Now Playing Horizon Strip
+                ui.label("Now Playing");
+                if ui
+                    .checkbox(
+                        &mut cfg.show_now_playing,
+                        "Show Horizon Baseline Strip (track info & squircle cover art)",
+                    )
+                    .changed()
+                {
+                    actions.config_changed = true;
+                    actions.reset_trails = true;
                 }
                 ui.end_row();
             });

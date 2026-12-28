@@ -37,6 +37,8 @@ pub struct AppConfig {
     pub cycle_palettes_with_visualizer: bool,
     /// Color schemes included when palette cycling is enabled. Empty list means all 9 schemes are enabled.
     pub enabled_palettes: Vec<PaletteId>,
+    /// When `true`, displays the Horizon Baseline Strip with live OS track metadata & squircle cover matrix.
+    pub show_now_playing: bool,
 }
 
 impl Default for AppConfig {
@@ -52,6 +54,7 @@ impl Default for AppConfig {
             enabled_visualizers: Vec::new(),
             cycle_palettes_with_visualizer: false,
             enabled_palettes: Vec::new(),
+            show_now_playing: true,
         }
     }
 }
@@ -222,6 +225,7 @@ mod tests {
             ],
             cycle_palettes_with_visualizer: true,
             enabled_palettes: vec![PaletteId::StudioGreen, PaletteId::Synthwave],
+            show_now_playing: false,
         };
         cfg.normalize();
         let toml_str = toml::to_string_pretty(&cfg).unwrap();

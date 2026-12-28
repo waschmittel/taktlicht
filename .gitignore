@@ -3,6 +3,7 @@ target/
 *.swp
 macos/build/
 macos/taktlicht_tap
+macos/libtaktlicht_nowplaying.dylib
 .scratch/
 config.toml
 android/.gradle/

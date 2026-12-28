@@ -39,6 +39,11 @@ if [[ "$OS" == "Darwin" ]]; then
     -module-cache-path /tmp/swift-module-cache \
     macos/taktlicht_tap.swift -o macos/taktlicht_tap \
     -framework CoreAudio -framework Foundation
+  echo "==> Compiling macOS Now Playing helper (macos/libtaktlicht_nowplaying.dylib)..."
+  swiftc -O -warnings-as-errors -emit-library \
+    -module-cache-path /tmp/swift-module-cache \
+    macos/taktlicht_nowplaying.swift -o macos/libtaktlicht_nowplaying.dylib \
+    -framework AppKit -framework CoreGraphics -framework Foundation
 fi
 
 if [[ "$SKIP_TESTS" -eq 0 ]]; then
@@ -61,6 +66,10 @@ fi
 if [[ "$OS" == "Darwin" && -f "macos/taktlicht_tap" ]]; then
   cp "macos/taktlicht_tap" "$OUT_DIR/taktlicht_tap"
   echo "==> Staged taktlicht_tap into $OUT_DIR/"
+fi
+if [[ "$OS" == "Darwin" && -f "macos/libtaktlicht_nowplaying.dylib" ]]; then
+  cp "macos/libtaktlicht_nowplaying.dylib" "$OUT_DIR/libtaktlicht_nowplaying.dylib"
+  echo "==> Staged libtaktlicht_nowplaying.dylib into $OUT_DIR/"
 fi
 
 if [[ "$PACKAGE_APP" -eq 1 ]]; then

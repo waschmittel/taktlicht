@@ -2,11 +2,13 @@
 
 pub mod clock;
 pub mod gpu;
+pub mod now_playing;
 pub mod palette;
 pub mod primitives;
 pub mod visualizers;
 
 pub use gpu::GpuRenderer;
+pub use now_playing::{ARTWORK_LUMA_LEN, NowPlayingInfo};
 pub use palette::{Palette, PaletteId, Rgba};
 pub use primitives::{DrawList, PrimitiveInstance};
 pub use visualizers::{RenderContext, render_visualizer};

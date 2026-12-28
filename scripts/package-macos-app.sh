@@ -42,14 +42,15 @@ fi
 
 BIN="target/release/taktlicht"
 TAP="macos/taktlicht_tap"
+NOWPLAYING="macos/libtaktlicht_nowplaying.dylib"
 FFI_LIB="target/release/libtaktlicht_ffi.a"
 
 if [[ "$STANDALONE_ONLY" -eq 0 ]]; then
   echo "==> Building libtaktlicht_ffi.a (release)..."
   cargo build --release -p taktlicht-ffi
-  REQUIRED=("$BIN" "$TAP" "$FFI_LIB")
+  REQUIRED=("$BIN" "$TAP" "$NOWPLAYING" "$FFI_LIB")
 else
-  REQUIRED=("$BIN" "$TAP")
+  REQUIRED=("$BIN" "$TAP" "$NOWPLAYING")
 fi
 
 for req in "${REQUIRED[@]}"; do
@@ -110,6 +111,7 @@ fi
 
 cp "$BIN" "$APP_DIR/Contents/MacOS/taktlicht"
 cp "$TAP" "$APP_DIR/Contents/MacOS/taktlicht_tap"
+cp "$NOWPLAYING" "$APP_DIR/Contents/MacOS/libtaktlicht_nowplaying.dylib"
 chmod +x "$APP_DIR/Contents/MacOS/taktlicht" "$APP_DIR/Contents/MacOS/taktlicht_tap"
 cp "$ASSET_TMP/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
@@ -155,6 +157,7 @@ rm -rf "$ASSET_TMP"
 # Sign inside-out (never --deep on the outer app, which would strip the extension's sandbox entitlements).
 SIGN_ID="${SIGN_ID:--}"
 codesign --force --sign "$SIGN_ID" "$APP_DIR/Contents/MacOS/taktlicht_tap"
+codesign --force --sign "$SIGN_ID" "$APP_DIR/Contents/MacOS/libtaktlicht_nowplaying.dylib"
 if [[ "$STANDALONE_ONLY" -eq 0 ]]; then
   codesign --force --sign "$SIGN_ID" --entitlements macos/saver/Extension.entitlements "$APPEX_DIR"
 fi
