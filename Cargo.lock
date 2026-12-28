@@ -2746,7 +2746,7 @@ dependencies = [
 
 [[package]]
 name = "taktlicht-desktop"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "chrono",
  "clap",
@@ -2766,7 +2766,7 @@ dependencies = [
 
 [[package]]
 name = "taktlicht-dsp"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "rustfft",
  "serde",
@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "taktlicht-ffi"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "pollster",
  "raw-window-handle",
@@ -2785,7 +2785,7 @@ dependencies = [
 
 [[package]]
 name = "taktlicht-render"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ab_glyph",
  "bytemuck",

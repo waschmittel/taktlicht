@@ -26,6 +26,9 @@ jobs:
             v="snap-$(date -u +%Y-%m-%d)"
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            sed -i '' -E "s/^version = \"[^\"]+\"/version = \"${v}\"/" Cargo.toml
+          fi
 
       - name: Ensure pinned Rust toolchain
         run: rustup show active-toolchain
@@ -72,6 +75,9 @@ jobs:
             $v = "snap-" + (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($v -match '^\d+\.\d+\.\d+') {
+            (Get-Content Cargo.toml) -replace '^version = "[^"]+"', "version = `"$v`"" | Set-Content Cargo.toml
+          }
 
       - name: Ensure pinned Rust toolchain
         shell: pwsh
@@ -109,6 +115,9 @@ jobs:
             v="snap-$(date -u +%Y-%m-%d)"
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            sed -i -E "s/^version = \"[^\"]+\"/version = \"${v}\"/" Cargo.toml
+          fi
 
       - name: Install system dependencies
         run: |
@@ -137,6 +146,7 @@ jobs:
       - name: Build release binary (glibc 2.31)
         env:
           PKG_CONFIG_ALLOW_CROSS: "1"
+          RUSTFLAGS: "-C link-arg=-Wl,--allow-shlib-undefined"
         run: cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.31 -p taktlicht-desktop
 
       - name: Package Linux tarball
@@ -167,6 +177,9 @@ jobs:
             v="snap-$(date -u +%Y-%m-%d)"
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            sed -i -E "s/^version = \"[^\"]+\"/version = \"${v}\"/" Cargo.toml
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -213,8 +226,8 @@ jobs:
 
       - name: Build Android APK
         run: |
-          gradle -p android :app:assembleRelease
           v="${{ steps.ver.outputs.version }}"
+          gradle -p android :app:assembleRelease "-PversionName=${v}"
           mkdir -p out
           cp android/app/build/outputs/apk/release/app-release.apk \
             "out/Taktlicht-android-${v}.apk"

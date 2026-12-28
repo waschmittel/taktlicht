@@ -106,6 +106,7 @@ if [[ "$STANDALONE_ONLY" -eq 0 ]]; then
     -o "$APPEX_DIR/Contents/MacOS/TaktlichtSaver"
 
   cp macos/saver/Info.plist "$APPEX_DIR/Contents/Info.plist"
+  plutil -replace CFBundleShortVersionString -string "${VERSION}" "$APPEX_DIR/Contents/Info.plist"
   cp "$ASSET_TMP/thumbnail.png" "$ASSET_TMP/thumbnail@2x.png" "$APPEX_DIR/Contents/Resources/"
 fi
 
