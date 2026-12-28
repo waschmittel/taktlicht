@@ -48,7 +48,7 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_downsample(in: VsOut) -> @location(0) vec4<f32> {
-    let o = u.inv_src_size * 1.5;
+    let o = u.inv_src_size * 2.5;
     let c0 = textureSample(scene_tex, samp, in.uv + vec2<f32>(-o.x, -o.y)).rgb;
     let c1 = textureSample(scene_tex, samp, in.uv + vec2<f32>(o.x, -o.y)).rgb;
     let c2 = textureSample(scene_tex, samp, in.uv + vec2<f32>(-o.x, o.y)).rgb;
@@ -70,6 +70,9 @@ fn fs_trail_update(in: VsOut) -> @location(0) vec4<f32> {
 fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     let scene = textureSample(scene_tex, samp, in.uv).rgb;
     let bloom = textureSample(bloom_tex, samp, in.uv).rgb;
+    let w_px = max(u.viewport.x, 1.0);
+    let h_px = max(u.viewport.y, 1.0);
+    let min_dim = min(w_px, h_px);
     var rgb = scene;
 
     if u.mode == 1u || u.mode == 2u {
@@ -78,38 +81,54 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
             let trail = textureSample(trail_tex, samp, in.uv).rgb;
             rgb = max(scene, trail * 0.56);
         }
-        rgb = rgb + bloom * 0.48;
+        rgb = rgb + bloom * 0.52;
 
-        // Crisp 3px horizontal scanline mask
-        let row = floor(in.pos.y) % 3.0;
-        if row >= 2.0 {
-            rgb = rgb * 0.50;
-        }
+        // Size-proportional coarse CRT scanlines (~170 lines across viewport height, Retina-visible)
+        let scan_pitch = clamp(h_px / 170.0, 4.0, 20.0);
+        let scan_f = fract(in.pos.y / scan_pitch);
+        let scan_aa = 1.0 / scan_pitch;
+        let gap_mask = smoothstep(0.58 - scan_aa, 0.58 + scan_aa, scan_f)
+            * (1.0 - smoothstep(1.0 - scan_aa, 1.0, scan_f));
+        let scan_mult = mix(1.0, 0.34, gap_mask);
+
+        // Subtle size-proportional vertical aperture grille
+        let col_pitch = scan_pitch * 0.90;
+        let col_f = fract(in.pos.x / col_pitch);
+        let col_aa = 1.0 / col_pitch;
+        let grille_gap = smoothstep(0.74 - col_aa, 0.74 + col_aa, col_f)
+            * (1.0 - smoothstep(1.0 - col_aa, 1.0, col_f));
+        let grille_mult = mix(1.0, 0.84, grille_gap);
+
+        rgb = rgb * (scan_mult * grille_mult);
 
         // Subtle CRT tube corner vignette (unlit regions remain pure 0.0)
         let d = length((in.uv - vec2<f32>(0.5, 0.5)) * vec2<f32>(1.45, 1.45));
         let vig = 1.0 - 0.52 * smoothstep(0.32, 0.96, d);
         rgb = rgb * vig;
     } else if u.mode == 3u {
-        // VFD: luminous phosphor glow + 4x4 fine anode wire mesh + warm tungsten cathode wires
-        rgb = scene + bloom * 0.68;
+        // VFD: luminous phosphor glow + size-proportional coarse anode wire mesh + warm tungsten filaments
+        rgb = scene + bloom * 0.72;
 
-        let gx = floor(in.pos.x) % 4.0;
-        let gy = floor(in.pos.y) % 4.0;
-        if gx < 1.0 || gy < 1.0 {
-            rgb = rgb * 0.62;
-        }
+        let cell = clamp(min_dim / 105.0, 5.0, 24.0);
+        let cell_aa = 1.0 / cell;
+        let fx = fract(in.pos.x / cell);
+        let fy = fract(in.pos.y / cell);
+        let wire_x = 1.0 - smoothstep(0.22 - cell_aa, 0.22 + cell_aa, fx);
+        let wire_y = 1.0 - smoothstep(0.22 - cell_aa, 0.22 + cell_aa, fy);
+        let wire = max(wire_x, wire_y);
+        rgb = rgb * mix(1.0, 0.45, wire);
 
-        // Whisper-faint warm tungsten cathode filament wires spanning the tube
-        let h_px = max(u.viewport.y, 1.0);
+        // Whisper-faint warm tungsten cathode filament wires spanning the tube (thickness scales with height)
+        let wire_half_w = clamp(h_px / 850.0, 0.9, 2.8);
         let y_px = in.pos.y;
         let w0 = abs(y_px - round(h_px * 0.22));
         let w1 = abs(y_px - round(h_px * 0.41));
         let w2 = abs(y_px - round(h_px * 0.60));
         let w3 = abs(y_px - round(h_px * 0.79));
         let min_w = min(min(w0, w1), min(w2, w3));
-        if min_w < 0.65 {
-            rgb = rgb + vec3<f32>(0.11, 0.075, 0.045) * 0.55;
+        let filament = 1.0 - smoothstep(wire_half_w * 0.5, wire_half_w * 1.25, min_w);
+        if filament > 0.001 {
+            rgb = rgb + vec3<f32>(0.11, 0.075, 0.045) * (0.60 * filament);
         }
     }
 
