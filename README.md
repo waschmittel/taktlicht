@@ -57,7 +57,7 @@ Move the mouse anytime in standalone mode to show the shortcuts bar for **3 seco
 | `D` | Cycle display look (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`) |
 | `F` | Toggle fullscreen |
 | `A` | Cycle auto-cycle mode (`Off` → `Timer` → `Track Change`) |
-| `O` / `,` / `Cmd+,` (`Ctrl+,`) | Open / close the **Configuration Dialog** (all options, timer or track-change auto-cycle, and visualizer cycle selection) |
+| `O` / `,` / `Cmd+,` (`Ctrl+,`) | Open / close the **Configuration Dialog** (all options, timer or track-change auto-cycle, visualizer & color scheme cycle selection) |
 | `Space` | Pause / resume |
 | `Esc` / `Q` | Close dialog or quit |
 
@@ -90,7 +90,7 @@ Right-click `target\release\Taktlicht.scr` → **Install** (or copy to `C:\Windo
 ```bash
 taktlicht --visualizer 00 --palette studio --display oled --fullscreen
 taktlicht --demo --groove house --auto-cycle 5    # Cycle enabled visualizers every 5 minutes (0 = off)
-taktlicht --auto-cycle-track-change               # Cycle automatically when an inter-track silence gap is detected
+taktlicht --auto-cycle-track-change --cycle-palettes  # Cycle visualizers & selected color schemes on track changes
 taktlicht --config                # Open the Configuration Dialog directly
 taktlicht --list                  # List all visualizers, palettes, and display looks
 taktlicht --show-config           # Print config.toml path

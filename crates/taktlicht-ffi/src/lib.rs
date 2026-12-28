@@ -31,6 +31,8 @@ pub struct TaktlichtEngine {
     auto_cycle_secs: u64,
     auto_cycle_track_change: bool,
     cycle_mask: u32,
+    cycle_palettes: bool,
+    palette_cycle_mask: u32,
     cycle_elapsed: f32,
     vu_bands: usize,
 }
@@ -107,6 +109,8 @@ impl TaktlichtEngine {
             auto_cycle_secs: 0,
             auto_cycle_track_change: false,
             cycle_mask: VisualizerId::ALL_MASK,
+            cycle_palettes: false,
+            palette_cycle_mask: PaletteId::ALL_MASK,
             cycle_elapsed: 0.0,
             vu_bands: 24,
         })
@@ -125,17 +129,24 @@ impl TaktlichtEngine {
         self.renderer.resize(&self.device, w, h);
     }
 
+    fn advance_auto_cycle(&mut self) {
+        self.cycle_elapsed = 0.0;
+        let next_vis = self.visualizer.next_in_mask(self.cycle_mask);
+        if next_vis != self.visualizer {
+            self.visualizer = next_vis;
+            self.renderer.reset_trails();
+        }
+        if self.cycle_palettes {
+            self.palette = self.palette.next_in_mask(self.palette_cycle_mask);
+        }
+    }
+
     fn render_frame(&mut self, dt: f32, now_epoch_secs: f64, hour: u8, minute: u8) -> bool {
         let step_dt = dt.clamp(0.0, 0.05);
         if !self.auto_cycle_track_change && self.auto_cycle_secs > 0 {
             self.cycle_elapsed += step_dt;
             if self.cycle_elapsed >= self.auto_cycle_secs as f32 {
-                self.cycle_elapsed = 0.0;
-                let next = self.visualizer.next_in_mask(self.cycle_mask);
-                if next != self.visualizer {
-                    self.visualizer = next;
-                    self.renderer.reset_trails();
-                }
+                self.advance_auto_cycle();
             }
         }
 
@@ -147,12 +158,7 @@ impl TaktlichtEngine {
         };
 
         if self.auto_cycle_track_change && frame.track_changed {
-            self.cycle_elapsed = 0.0;
-            let next = self.visualizer.next_in_mask(self.cycle_mask);
-            if next != self.visualizer {
-                self.visualizer = next;
-                self.renderer.reset_trails();
-            }
+            self.advance_auto_cycle();
         }
 
         let logical_w = (self.surface_config.width as f32 / self.scale).max(1.0);
@@ -273,6 +279,11 @@ pub extern "C" fn taktlicht_palette_name(index: u32) -> *const c_char {
     let list =
         CACHE.get_or_init(|| cstring_cache(&PaletteId::ALL, |p| p.display_name().to_string()));
     cstr_ptr(list, index)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn taktlicht_palette_all_mask() -> u32 {
+    PaletteId::ALL_MASK
 }
 
 #[unsafe(no_mangle)]
@@ -536,6 +547,35 @@ pub unsafe extern "C" fn taktlicht_engine_set_cycle_mask(engine: *mut TaktlichtE
     }
 }
 
+/// Enables or disables advancing the color scheme whenever auto-cycling visualizers.
+///
+/// # Safety
+/// `engine` must be null or a valid live `TaktlichtEngine*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taktlicht_engine_set_cycle_palettes(
+    engine: *mut TaktlichtEngine,
+    enabled: bool,
+) {
+    if let Some(eng) = unsafe { engine.as_mut() } {
+        eng.cycle_palettes = enabled;
+    }
+}
+
+/// Sets the bitmask of color schemes included when palette cycling is enabled (bit `i` = palette index `i`).
+/// Passing `0` falls back to all 9 color schemes.
+///
+/// # Safety
+/// `engine` must be null or a valid live `TaktlichtEngine*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taktlicht_engine_set_palette_cycle_mask(
+    engine: *mut TaktlichtEngine,
+    mask: u32,
+) {
+    if let Some(eng) = unsafe { engine.as_mut() } {
+        eng.palette_cycle_mask = PaletteId::normalize_mask(mask);
+    }
+}
+
 /// Sets frequency band count for `#00` Vertical Squircle Spectrum VU (`8..=48`).
 ///
 /// # Safety
@@ -644,6 +684,8 @@ mod tests {
             taktlicht_engine_set_auto_cycle_minutes(ptr::null_mut(), 5);
             taktlicht_engine_set_auto_cycle_track_change(ptr::null_mut(), true);
             taktlicht_engine_set_cycle_mask(ptr::null_mut(), VisualizerId::CLOCKS_MASK);
+            taktlicht_engine_set_cycle_palettes(ptr::null_mut(), true);
+            taktlicht_engine_set_palette_cycle_mask(ptr::null_mut(), taktlicht_palette_all_mask());
             taktlicht_engine_set_vu_bands(ptr::null_mut(), 24);
             taktlicht_engine_push_pcm(ptr::null_mut(), ptr::null(), 0, 2, 48_000);
             assert!(!taktlicht_engine_render_frame(

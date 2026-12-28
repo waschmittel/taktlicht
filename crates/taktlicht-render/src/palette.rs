@@ -34,6 +34,61 @@ impl PaletteId {
         Self::SunsetHeat,
     ];
 
+    /// Bitmask with all 9 color schemes enabled (`0x1FF`).
+    pub const ALL_MASK: u32 = (1u32 << Self::ALL.len()) - 1;
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|&p| p == self).unwrap_or(0)
+    }
+
+    pub fn bit(self) -> u32 {
+        1u32 << self.index()
+    }
+
+    /// Clamps `mask` to valid palette bits; falls back to `ALL_MASK` if empty.
+    pub const fn normalize_mask(mask: u32) -> u32 {
+        let valid = mask & Self::ALL_MASK;
+        if valid == 0 { Self::ALL_MASK } else { valid }
+    }
+
+    /// Builds a normalized bitmask from a list of enabled palettes (empty = all enabled).
+    pub fn mask_from_list(list: &[PaletteId]) -> u32 {
+        if list.is_empty() {
+            return Self::ALL_MASK;
+        }
+        let mut mask = 0u32;
+        for &id in list {
+            mask |= id.bit();
+        }
+        Self::normalize_mask(mask)
+    }
+
+    /// Advances to the next enabled palette in `mask`, wrapping around `PaletteId::ALL`.
+    pub fn next_in_mask(self, mask: u32) -> Self {
+        let valid = Self::normalize_mask(mask);
+        let start = self.index();
+        for offset in 1..=Self::ALL.len() {
+            let idx = (start + offset) % Self::ALL.len();
+            if (valid & (1u32 << idx)) != 0 {
+                return Self::ALL[idx];
+            }
+        }
+        self
+    }
+
+    /// Steps backward to the previous enabled palette in `mask`, wrapping around `PaletteId::ALL`.
+    pub fn prev_in_mask(self, mask: u32) -> Self {
+        let valid = Self::normalize_mask(mask);
+        let start = self.index();
+        for offset in 1..=Self::ALL.len() {
+            let idx = (start + Self::ALL.len() - offset) % Self::ALL.len();
+            if (valid & (1u32 << idx)) != 0 {
+                return Self::ALL[idx];
+            }
+        }
+        self
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::StudioGreen => "studio",
@@ -220,5 +275,40 @@ mod tests {
             assert!(luma(p.mid) > 0.18, "{:?} mid too dark", id);
             assert!(luma(p.high) > 0.20, "{:?} high too dark", id);
         }
+    }
+
+    #[test]
+    fn palette_cycle_mask_steps_only_through_enabled_palettes() {
+        let subset = [
+            PaletteId::StudioGreen,
+            PaletteId::Synthwave,
+            PaletteId::NordicIce,
+        ];
+        let mask = PaletteId::mask_from_list(&subset);
+        assert_eq!(mask.count_ones(), 3);
+        assert_eq!(
+            PaletteId::StudioGreen.next_in_mask(mask),
+            PaletteId::Synthwave
+        );
+        assert_eq!(
+            PaletteId::Synthwave.next_in_mask(mask),
+            PaletteId::NordicIce
+        );
+        assert_eq!(
+            PaletteId::NordicIce.next_in_mask(mask),
+            PaletteId::StudioGreen
+        );
+        assert_eq!(
+            PaletteId::StudioGreen.prev_in_mask(mask),
+            PaletteId::NordicIce
+        );
+        // Empty mask falls back to all 9 palettes
+        assert_eq!(PaletteId::mask_from_list(&[]), PaletteId::ALL_MASK);
+        // Single-palette mask returns itself
+        let single = PaletteId::WarmAmber.bit();
+        assert_eq!(
+            PaletteId::WarmAmber.next_in_mask(single),
+            PaletteId::WarmAmber
+        );
     }
 }

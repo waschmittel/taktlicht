@@ -18,6 +18,10 @@ enum TaktlichtSettings {
         static let legacyAutoCycleSecs = "autoCycle"
         /// Bitmask of visualizers included when auto-cycling (bit `i` = catalog index `i`).
         static let cycleMask = "cycleMask"
+        /// Also advance color scheme whenever auto-cycling visualizers.
+        static let cyclePalettes = "cyclePalettes"
+        /// Bitmask of color schemes included when palette cycling is enabled (bit `i` = palette index `i`).
+        static let paletteCycleMask = "paletteCycleMask"
     }
 
     enum AudioMode: Int {
@@ -42,6 +46,8 @@ enum TaktlichtSettings {
             Key.autoCycleMinutes: 0,
             Key.autoCycleTrackChange: false,
             Key.cycleMask: Int(taktlicht_visualizer_all_mask()),
+            Key.cyclePalettes: false,
+            Key.paletteCycleMask: Int(taktlicht_palette_all_mask()),
         ]
     }
 
@@ -74,6 +80,19 @@ enum TaktlichtSettings {
             return all
         }
         let raw = UInt32(truncatingIfNeeded: d.integer(forKey: Key.cycleMask)) & all
+        return raw == 0 ? all : raw
+    }
+
+    static func loadCyclePalettes(from d: ScreenSaverDefaults) -> Bool {
+        d.bool(forKey: Key.cyclePalettes)
+    }
+
+    static func loadPaletteCycleMask(from d: ScreenSaverDefaults) -> UInt32 {
+        let all = taktlicht_palette_all_mask()
+        guard d.object(forKey: Key.paletteCycleMask) != nil else {
+            return all
+        }
+        let raw = UInt32(truncatingIfNeeded: d.integer(forKey: Key.paletteCycleMask)) & all
         return raw == 0 ? all : raw
     }
 
@@ -140,6 +159,10 @@ final class TaktlichtConfigSheet: NSObject {
     private let cycleStepper = NSStepper()
     private let cycleSuffixLabel = NSTextField(labelWithString: "min")
     private let cycleHintLabel = NSTextField(labelWithString: "")
+
+    private let cyclePalettesCheck = NSButton(checkboxWithTitle: "Also cycle color schemes", target: nil, action: nil)
+    private let paletteCycleHeaderLabel = NSTextField(labelWithString: "Color Schemes to Cycle Through")
+    private var paletteCheckboxes: [NSButton] = []
 
     private let cycleHeaderLabel = NSTextField(labelWithString: "Visualizers to Cycle Through")
     private var visCheckboxes: [NSButton] = []
@@ -213,6 +236,9 @@ final class TaktlichtConfigSheet: NSObject {
         cycleRow.spacing = 6
         cycleRow.alignment = .centerY
 
+        cyclePalettesCheck.target = self
+        cyclePalettesCheck.action = #selector(cyclePalettesToggled)
+
         let grid = NSGridView(views: [
             [NSTextField(labelWithString: "Visualizer"), visPopup],
             [NSTextField(labelWithString: "Color Scheme"), palPopup],
@@ -221,6 +247,7 @@ final class TaktlichtConfigSheet: NSObject {
             [NSTextField(labelWithString: "Demo Groove"), groovePopup],
             [NSTextField(labelWithString: "#00 VU Bands"), bandsRow],
             [NSTextField(labelWithString: "Auto-Cycle"), cycleRow],
+            [NSTextField(labelWithString: "Cycle Colors"), cyclePalettesCheck],
         ])
         grid.rowSpacing = 8
         grid.columnSpacing = 12
@@ -228,6 +255,40 @@ final class TaktlichtConfigSheet: NSObject {
 
         let divider = NSBox()
         divider.boxType = .separator
+
+        // Palette cycle selection header + compact 3x3 grid
+        paletteCycleHeaderLabel.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+        let btnPalAll = makeQuickButton("All", action: #selector(selectAllPalettes))
+        let btnPalCurrent = makeQuickButton("Current", action: #selector(selectCurrentPaletteOnly))
+        let palHeaderSpacer = NSView()
+        palHeaderSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let paletteHeaderRow = NSStackView(views: [paletteCycleHeaderLabel, palHeaderSpacer, btnPalAll, btnPalCurrent])
+        paletteHeaderRow.spacing = 6
+        paletteHeaderRow.alignment = .centerY
+
+        let palNames = TaktlichtSettings.paletteList()
+        var palRows: [[NSView]] = []
+        var curRow: [NSView] = []
+        for (idx, title) in palNames.enumerated() {
+            let cb = NSButton(checkboxWithTitle: title, target: self, action: #selector(paletteCheckboxToggled(_:)))
+            cb.tag = idx
+            cb.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            paletteCheckboxes.append(cb)
+            curRow.append(cb)
+            if curRow.count == 3 {
+                palRows.append(curRow)
+                curRow = []
+            }
+        }
+        if !curRow.isEmpty {
+            palRows.append(curRow)
+        }
+        let palGrid = NSGridView(views: palRows)
+        palGrid.rowSpacing = 4
+        palGrid.columnSpacing = 12
+
+        let divider2 = NSBox()
+        divider2.boxType = .separator
 
         // Cycle selection header + quick preset buttons
         cycleHeaderLabel.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
@@ -274,7 +335,7 @@ final class TaktlichtConfigSheet: NSObject {
         scroll.borderType = .bezelBorder
         scroll.drawsBackground = true
         scroll.documentView = docView
-        scroll.heightAnchor.constraint(equalToConstant: 170).isActive = true
+        scroll.heightAnchor.constraint(equalToConstant: 145).isActive = true
         docView.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
 
         let note = NSTextField(wrappingLabelWithString: "For live system audio while locked, run Taktlicht's audio bridge (scripts/install-macos-saver.sh --with-audio-bridge).")
@@ -291,7 +352,7 @@ final class TaktlichtConfigSheet: NSObject {
         footer.spacing = 8
         footer.alignment = .centerY
 
-        let root = NSStackView(views: [grid, divider, cycleHeaderRow, scroll, note, footer])
+        let root = NSStackView(views: [grid, divider, paletteHeaderRow, palGrid, divider2, cycleHeaderRow, scroll, note, footer])
         root.orientation = .vertical
         root.alignment = .width
         root.spacing = 10
@@ -335,6 +396,40 @@ final class TaktlichtConfigSheet: NSObject {
         syncCycleControlsEnabled()
 
         applyMaskToCheckboxes(TaktlichtSettings.loadCycleMask(from: d))
+
+        cyclePalettesCheck.state = TaktlichtSettings.loadCyclePalettes(from: d) ? .on : .off
+        applyPaletteMaskToCheckboxes(TaktlichtSettings.loadPaletteCycleMask(from: d))
+        syncPaletteControlsEnabled()
+    }
+
+    private func syncPaletteControlsEnabled() {
+        let enabled = cyclePalettesCheck.state == .on
+        for cb in paletteCheckboxes {
+            cb.isEnabled = enabled
+        }
+        paletteCycleHeaderLabel.textColor = enabled ? .labelColor : .tertiaryLabelColor
+    }
+
+    private func applyPaletteMaskToCheckboxes(_ mask: UInt32) {
+        let effective = (mask & taktlicht_palette_all_mask()) == 0 ? taktlicht_palette_all_mask() : mask
+        for cb in paletteCheckboxes {
+            let bit: UInt32 = 1 << UInt32(cb.tag)
+            cb.state = (effective & bit) != 0 ? .on : .off
+        }
+        updatePaletteCycleCountLabel()
+    }
+
+    private func currentPaletteMaskFromCheckboxes() -> UInt32 {
+        var mask: UInt32 = 0
+        for cb in paletteCheckboxes where cb.state == .on {
+            mask |= (1 << UInt32(cb.tag))
+        }
+        return mask == 0 ? taktlicht_palette_all_mask() : mask
+    }
+
+    private func updatePaletteCycleCountLabel() {
+        let count = paletteCheckboxes.filter { $0.state == .on }.count
+        paletteCycleHeaderLabel.stringValue = "Color Schemes to Cycle Through (\(count) / \(paletteCheckboxes.count))"
     }
 
     private func syncCycleControlsEnabled() {
@@ -399,6 +494,27 @@ final class TaktlichtConfigSheet: NSObject {
         cycleStepper.integerValue = val
     }
 
+    @objc private func cyclePalettesToggled() {
+        syncPaletteControlsEnabled()
+    }
+
+    @objc private func paletteCheckboxToggled(_ sender: NSButton) {
+        let checkedCount = paletteCheckboxes.filter { $0.state == .on }.count
+        if checkedCount == 0 {
+            sender.state = .on
+        }
+        updatePaletteCycleCountLabel()
+    }
+
+    @objc private func selectAllPalettes() {
+        applyPaletteMaskToCheckboxes(taktlicht_palette_all_mask())
+    }
+
+    @objc private func selectCurrentPaletteOnly() {
+        let idx = UInt32(max(0, palPopup.indexOfSelectedItem))
+        applyPaletteMaskToCheckboxes(1 << idx)
+    }
+
     @objc private func visualizerCheckboxToggled(_ sender: NSButton) {
         // Keep at least one visualizer checked so cycling always has a valid target.
         let checkedCount = visCheckboxes.filter { $0.state == .on }.count
@@ -448,6 +564,8 @@ final class TaktlichtConfigSheet: NSObject {
         d.set(mins, forKey: TaktlichtSettings.Key.autoCycleMinutes)
         d.set(trackChange, forKey: TaktlichtSettings.Key.autoCycleTrackChange)
         d.set(Int(currentMaskFromCheckboxes()), forKey: TaktlichtSettings.Key.cycleMask)
+        d.set(cyclePalettesCheck.state == .on, forKey: TaktlichtSettings.Key.cyclePalettes)
+        d.set(Int(currentPaletteMaskFromCheckboxes()), forKey: TaktlichtSettings.Key.paletteCycleMask)
         d.synchronize()
         onSaved()
         onClose()

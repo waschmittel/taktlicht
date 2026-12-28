@@ -33,6 +33,10 @@ pub struct AppConfig {
     pub auto_cycle_secs: Option<u64>,
     /// Visualizers included when auto-cycling. Empty list means all 25 visualizers are enabled.
     pub enabled_visualizers: Vec<VisualizerId>,
+    /// When `true`, auto-cycling a visualizer also advances the active color scheme.
+    pub cycle_palettes_with_visualizer: bool,
+    /// Color schemes included when palette cycling is enabled. Empty list means all 9 schemes are enabled.
+    pub enabled_palettes: Vec<PaletteId>,
 }
 
 impl Default for AppConfig {
@@ -46,6 +50,8 @@ impl Default for AppConfig {
             auto_cycle_minutes: 0,
             auto_cycle_secs: None,
             enabled_visualizers: Vec::new(),
+            cycle_palettes_with_visualizer: false,
+            enabled_palettes: Vec::new(),
         }
     }
 }
@@ -76,6 +82,7 @@ impl AppConfig {
             _ => {}
         }
         self.set_cycle_mask(self.cycle_mask());
+        self.set_palette_cycle_mask(self.palette_cycle_mask());
     }
 
     pub fn auto_cycle_duration(&self) -> Option<Duration> {
@@ -129,6 +136,46 @@ impl AppConfig {
         }
         self.set_cycle_mask(mask);
     }
+
+    pub fn palette_cycle_mask(&self) -> u32 {
+        PaletteId::mask_from_list(&self.enabled_palettes)
+    }
+
+    pub fn enabled_palette_count(&self) -> usize {
+        self.palette_cycle_mask().count_ones() as usize
+    }
+
+    pub fn is_palette_enabled(&self, id: PaletteId) -> bool {
+        (self.palette_cycle_mask() & id.bit()) != 0
+    }
+
+    /// Replaces the palette cycle selection from a normalized bitmask.
+    /// Stores an empty `Vec` when all 9 palettes are enabled to keep `config.toml` clean.
+    pub fn set_palette_cycle_mask(&mut self, mask: u32) {
+        let valid = PaletteId::normalize_mask(mask);
+        if valid == PaletteId::ALL_MASK {
+            self.enabled_palettes.clear();
+        } else {
+            self.enabled_palettes = PaletteId::ALL
+                .into_iter()
+                .filter(|p| (valid & p.bit()) != 0)
+                .collect();
+        }
+    }
+
+    /// Toggles one color scheme in the cycle list, keeping at least one scheme enabled.
+    pub fn set_palette_enabled(&mut self, id: PaletteId, enabled: bool) {
+        let mut mask = self.palette_cycle_mask();
+        if enabled {
+            mask |= id.bit();
+        } else {
+            let candidate = mask & !id.bit();
+            if candidate != 0 {
+                mask = candidate;
+            }
+        }
+        self.set_palette_cycle_mask(mask);
+    }
 }
 
 pub fn default_config_path() -> Option<PathBuf> {
@@ -173,6 +220,8 @@ mod tests {
                 VisualizerId::V00VerticalSquircleVu,
                 VisualizerId::V47AnalogBraunBeatClock,
             ],
+            cycle_palettes_with_visualizer: true,
+            enabled_palettes: vec![PaletteId::StudioGreen, PaletteId::Synthwave],
         };
         cfg.normalize();
         let toml_str = toml::to_string_pretty(&cfg).unwrap();
@@ -221,5 +270,15 @@ mod tests {
         cfg.set_visualizer_enabled(VisualizerId::V30AmbientClockHalo, false);
         assert_eq!(cfg.enabled_count(), 1);
         assert!(cfg.is_visualizer_enabled(VisualizerId::V30AmbientClockHalo));
+    }
+
+    #[test]
+    fn toggle_palette_never_empties_palette_cycle_mask() {
+        let mut cfg = AppConfig::default();
+        cfg.set_palette_cycle_mask(PaletteId::Synthwave.bit());
+        assert_eq!(cfg.enabled_palette_count(), 1);
+        cfg.set_palette_enabled(PaletteId::Synthwave, false);
+        assert_eq!(cfg.enabled_palette_count(), 1);
+        assert!(cfg.is_palette_enabled(PaletteId::Synthwave));
     }
 }

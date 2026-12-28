@@ -31,6 +31,7 @@ uint32_t taktlicht_visualizer_audio_only_mask(void);
 
 uint32_t taktlicht_palette_count(void);
 const char *taktlicht_palette_name(uint32_t index);
+uint32_t taktlicht_palette_all_mask(void);
 
 uint32_t taktlicht_display_count(void);
 const char *taktlicht_display_name(uint32_t index);
@@ -86,6 +87,8 @@ void taktlicht_engine_set_auto_cycle_secs(TaktlichtEngine *engine, uint64_t secs
 void taktlicht_engine_set_auto_cycle_minutes(TaktlichtEngine *engine, uint32_t minutes);
 void taktlicht_engine_set_auto_cycle_track_change(TaktlichtEngine *engine, bool enabled);
 void taktlicht_engine_set_cycle_mask(TaktlichtEngine *engine, uint32_t mask);
+void taktlicht_engine_set_cycle_palettes(TaktlichtEngine *engine, bool enabled);
+void taktlicht_engine_set_palette_cycle_mask(TaktlichtEngine *engine, uint32_t mask);
 void taktlicht_engine_set_vu_bands(TaktlichtEngine *engine, uint32_t bands);
 
 /* ---- Audio Ingestion & Frame Rendering ---- */

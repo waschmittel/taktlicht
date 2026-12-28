@@ -227,14 +227,22 @@ fn draw_shortcuts_hud(ctx: &egui::Context, cfg: &AppConfig, demo_mode: bool, alp
     let label_fg = Color32::from_rgba_unmultiplied(165, 172, 184, a(255));
     let title_fg = Color32::from_rgba_unmultiplied(230, 236, 244, a(255));
 
+    let pal_suffix = if cfg.cycle_palettes_with_visualizer {
+        format!(" +Colors({}/9)", cfg.enabled_palette_count())
+    } else {
+        String::new()
+    };
     let cycle_text = match cfg.auto_cycle_mode {
         AutoCycleMode::Off => "Cycle: Off".to_string(),
         AutoCycleMode::Timer => format!(
-            "Cycle: {}m ({}/25)",
+            "Cycle: {}m ({}/25){}",
             cfg.auto_cycle_minutes,
-            cfg.enabled_count()
+            cfg.enabled_count(),
+            pal_suffix
         ),
-        AutoCycleMode::TrackChange => format!("Cycle: Track ({}/25)", cfg.enabled_count()),
+        AutoCycleMode::TrackChange => {
+            format!("Cycle: Track ({}/25){}", cfg.enabled_count(), pal_suffix)
+        }
     };
     let status_line = if demo_mode {
         format!(
@@ -471,9 +479,83 @@ fn draw_config_dialog(
                     }
                 });
                 ui.end_row();
+
+                // Cycle Color Schemes with Visualizers
+                ui.label("Cycle Colors");
+                if ui
+                    .checkbox(
+                        &mut cfg.cycle_palettes_with_visualizer,
+                        "Also cycle color schemes when cycling visualizations",
+                    )
+                    .changed()
+                {
+                    actions.config_changed = true;
+                }
+                ui.end_row();
             });
 
-        ui.add_space(10.0);
+        if cfg.cycle_palettes_with_visualizer {
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(4.0);
+
+            ui.horizontal(|ui| {
+                ui.strong(format!(
+                    "Color Schemes to Cycle Through ({} / {})",
+                    cfg.enabled_palette_count(),
+                    PaletteId::ALL.len()
+                ));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Current Only").clicked() {
+                        cfg.set_palette_cycle_mask(cfg.palette.bit());
+                        actions.config_changed = true;
+                    }
+                    if ui.small_button("All").clicked() {
+                        cfg.set_palette_cycle_mask(PaletteId::ALL_MASK);
+                        actions.config_changed = true;
+                    }
+                });
+            });
+            ui.add_space(3.0);
+
+            egui::Grid::new("taktlicht_cfg_palette_grid")
+                .num_columns(3)
+                .spacing([12.0, 4.0])
+                .show(ui, |ui| {
+                    for (idx, p) in PaletteId::ALL.into_iter().enumerate() {
+                        let mut checked = cfg.is_palette_enabled(p);
+                        let swatch = p.palette().low;
+                        let dot_color = Color32::from_rgb(
+                            (swatch[0] * 255.0).round() as u8,
+                            (swatch[1] * 255.0).round() as u8,
+                            (swatch[2] * 255.0).round() as u8,
+                        );
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            if ui.checkbox(&mut checked, "").changed() {
+                                cfg.set_palette_enabled(p, checked);
+                                actions.config_changed = true;
+                            }
+                            let (swatch_rect, _) =
+                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                            ui.painter()
+                                .circle_filled(swatch_rect.center(), 4.0, dot_color);
+                            if ui
+                                .selectable_label(false, RichText::new(p.display_name()).size(12.0))
+                                .clicked()
+                            {
+                                cfg.set_palette_enabled(p, !checked);
+                                actions.config_changed = true;
+                            }
+                        });
+                        if (idx + 1) % 3 == 0 {
+                            ui.end_row();
+                        }
+                    }
+                });
+        }
+
+        ui.add_space(8.0);
         ui.separator();
         ui.add_space(6.0);
 
@@ -512,7 +594,11 @@ fn draw_config_dialog(
             "Clock Visualizations",
         ];
         egui::ScrollArea::vertical()
-            .max_height(215.0)
+            .max_height(if cfg.cycle_palettes_with_visualizer {
+                148.0
+            } else {
+                215.0
+            })
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for cat in categories {
@@ -584,12 +670,17 @@ fn draw_config_dialog(
                 content(ui, cfg, actions);
             });
     } else {
+        let dialog_h = if cfg.cycle_palettes_with_visualizer {
+            585.0
+        } else {
+            520.0
+        };
         egui::Window::new("Taktlicht Settings")
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .fixed_size(egui::vec2(530.0, 520.0))
+            .fixed_size(egui::vec2(530.0, dialog_h))
             .show(ui.ctx(), |ui| {
                 content(ui, cfg, actions);
             });
