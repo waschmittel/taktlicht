@@ -65,7 +65,11 @@ impl DesktopOverlay {
             None,
             None,
         );
-        let renderer = egui_wgpu::Renderer::new(device, surface_format, None, 1, false);
+        let renderer = egui_wgpu::Renderer::new(
+            device,
+            surface_format,
+            egui_wgpu::RendererOptions::default(),
+        );
 
         Self {
             ctx,
@@ -137,13 +141,13 @@ impl DesktopOverlay {
 
         let mut actions = OverlayActions::default();
         let raw_input = self.winit_state.take_egui_input(window);
-        let full_output = self.ctx.run(raw_input, |ctx| {
+        let full_output = self.ctx.run_ui(raw_input, |ui| {
             if self.dialog_open {
-                draw_config_dialog(ctx, self.config_only_mode, cfg, demo_mode, &mut actions);
+                draw_config_dialog(ui, self.config_only_mode, cfg, demo_mode, &mut actions);
             } else if let Some(rem) = hud_rem {
                 let alpha = hud_opacity(rem);
                 if alpha > 0.01 {
-                    draw_shortcuts_hud(ctx, cfg, *demo_mode, alpha);
+                    draw_shortcuts_hud(ui.ctx(), cfg, *demo_mode, alpha);
                 }
             }
         });
@@ -158,8 +162,10 @@ impl DesktopOverlay {
         };
 
         let tris = self.ctx.tessellate(full_output.shapes, scale);
-        for (id, delta) in &full_output.textures_delta.set {
-            self.renderer.update_texture(device, queue, *id, delta);
+        for (id, deltas) in &full_output.textures_delta.set {
+            for delta in deltas {
+                self.renderer.update_texture(device, queue, *id, delta);
+            }
         }
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -173,6 +179,7 @@ impl DesktopOverlay {
                 label: Some("taktlicht.overlay.pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
@@ -182,6 +189,7 @@ impl DesktopOverlay {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             let mut pass = pass.forget_lifetime();
             self.renderer.render(&mut pass, &tris, &screen_desc);
@@ -236,7 +244,7 @@ fn draw_shortcuts_hud(ctx: &egui::Context, cfg: &AppConfig, demo_mode: bool, alp
         "Live Audio".to_string()
     };
 
-    egui::Area::new(egui::Id::new("taktlicht_shortcuts_hud"))
+    egui::Area::new(egui::Id::unique("taktlicht_shortcuts_hud"))
         .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0))
         .interactable(false)
         .show(ctx, |ui| {
@@ -300,7 +308,7 @@ fn draw_shortcuts_hud(ctx: &egui::Context, cfg: &AppConfig, demo_mode: bool, alp
 }
 
 fn draw_config_dialog(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     config_only_mode: bool,
     cfg: &mut AppConfig,
     demo_mode: &mut bool,
@@ -586,7 +594,7 @@ fn draw_config_dialog(
                     .fill(Color32::from_rgb(10, 11, 14))
                     .inner_margin(Margin::same(18)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 content(ui, cfg, demo_mode, actions);
             });
     } else {
@@ -596,7 +604,7 @@ fn draw_config_dialog(
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .fixed_size(egui::vec2(530.0, 560.0))
-            .show(ctx, |ui| {
+            .show(ui.ctx(), |ui| {
                 content(ui, cfg, demo_mode, actions);
             });
     }

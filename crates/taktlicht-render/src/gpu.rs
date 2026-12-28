@@ -147,8 +147,8 @@ impl GpuRenderer {
 
         let prim_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("taktlicht.prim_layout"),
-            bind_group_layouts: &[&scene_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&scene_bgl)],
+            immediate_size: 0,
         });
 
         let prim_pipeline_surface =
@@ -202,8 +202,8 @@ impl GpuRenderer {
 
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("taktlicht.post_layout"),
-            bind_group_layouts: &[&post_bind_group_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&post_bind_group_layout)],
+            immediate_size: 0,
         });
 
         let downsample_pipeline = create_post_pipeline(
@@ -341,6 +341,7 @@ impl GpuRenderer {
                 label: Some("taktlicht.oled_direct"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -350,6 +351,7 @@ impl GpuRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             if inst_count > 0 {
                 pass.set_pipeline(&self.prim_pipeline_surface);
@@ -376,6 +378,7 @@ impl GpuRenderer {
                 label: Some("taktlicht.scene_offscreen"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.offscreen.scene_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -385,6 +388,7 @@ impl GpuRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             if inst_count > 0 {
                 pass.set_pipeline(&self.prim_pipeline_offscreen);
@@ -401,6 +405,7 @@ impl GpuRenderer {
                     label: Some("taktlicht.trail_clear"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: tv,
+                        depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -410,6 +415,7 @@ impl GpuRenderer {
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
             }
             self.offscreen.needs_trail_clear = false;
@@ -441,6 +447,7 @@ impl GpuRenderer {
                 label: Some("taktlicht.bloom_downsample"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.offscreen.bloom_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -450,6 +457,7 @@ impl GpuRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&self.downsample_pipeline);
             pass.set_bind_group(0, &self.offscreen.downsample_bg, &[]);
@@ -465,6 +473,7 @@ impl GpuRenderer {
                     label: Some("taktlicht.trail_update"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &self.offscreen.trail_views[dst_idx],
+                        depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -474,6 +483,7 @@ impl GpuRenderer {
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
                     occlusion_query_set: None,
+                    multiview_mask: None,
                 });
                 pass.set_pipeline(&self.trail_pipeline);
                 pass.set_bind_group(0, &self.offscreen.post_bind_groups[src_idx], &[]);
@@ -488,6 +498,7 @@ impl GpuRenderer {
                 label: Some("taktlicht.post_composite"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target_view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -497,6 +508,7 @@ impl GpuRenderer {
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
+                multiview_mask: None,
             });
             pass.set_pipeline(&self.composite_pipeline);
             pass.set_bind_group(
@@ -635,11 +647,11 @@ fn create_prim_pipeline(
             module: shader,
             entry_point: Some("vs_main"),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[wgpu::VertexBufferLayout {
+            buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<PrimitiveInstance>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &ATTRS,
-            }],
+            })],
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
@@ -657,7 +669,7 @@ fn create_prim_pipeline(
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     })
 }
@@ -694,7 +706,7 @@ fn create_post_pipeline(
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     })
 }
@@ -789,28 +801,27 @@ mod tests {
 
     #[test]
     fn wgpu_shaders_and_all_display_modes_execute_cleanly() {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let Some(adapter) =
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
                 compatible_surface: None,
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             }))
         else {
             // Skip cleanly on headless CI machines with no GPU adapter
             return;
         };
 
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("taktlicht.test_device"),
-                required_features: wgpu::Features::empty(),
-                required_limits:
-                    wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-            },
-            None,
-        ))
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("taktlicht.test_device"),
+            required_features: wgpu::Features::empty(),
+            required_limits:
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        }))
         .expect("request_device");
 
         let format = wgpu::TextureFormat::Bgra8UnormSrgb;
@@ -859,32 +870,33 @@ mod tests {
                 );
             }
         }
-        device.poll(wgpu::Maintain::Wait);
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("device poll");
     }
 
     #[test]
     fn wgpu_clock_renders_visible_glyphs_on_pure_black_background() {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let Some(adapter) =
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
                 compatible_surface: None,
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             }))
         else {
             return;
         };
 
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("taktlicht.clock_test_device"),
-                required_features: wgpu::Features::empty(),
-                required_limits:
-                    wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-            },
-            None,
-        ))
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("taktlicht.clock_test_device"),
+            required_features: wgpu::Features::empty(),
+            required_limits:
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        }))
         .expect("request_device");
 
         let w: u32 = 1024;
@@ -970,9 +982,11 @@ mod tests {
         slice.map_async(wgpu::MapMode::Read, move |res| {
             let _ = tx.send(res);
         });
-        device.poll(wgpu::Maintain::Wait);
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("device poll");
         rx.recv().unwrap().unwrap();
-        let data = slice.get_mapped_range();
+        let data = slice.get_mapped_range().expect("mapped range");
 
         // Corner must remain exact OLED pitch black
         assert_eq!(&data[0..3], &[0, 0, 0], "corner must be exact #000000");

@@ -42,7 +42,7 @@ impl TaktlichtEngine {
         scale: f32,
         initial_epoch_secs: f64,
     ) -> Option<Self> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // SAFETY: Caller supplies a valid live native layer/window handle matching `target`.
         let surface = unsafe { instance.create_surface_unsafe(target) }.ok()?;
 
@@ -50,18 +50,18 @@ impl TaktlichtEngine {
             power_preference: wgpu::PowerPreference::LowPower,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
-        }))?;
+            apply_limit_buckets: false,
+        }))
+        .ok()?;
 
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("taktlicht.ffi.device"),
-                required_features: wgpu::Features::empty(),
-                required_limits:
-                    wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-            },
-            None,
-        ))
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("taktlicht.ffi.device"),
+            required_features: wgpu::Features::empty(),
+            required_limits:
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        }))
         .ok()?;
 
         let caps = surface.get_capabilities(&adapter);
@@ -78,6 +78,7 @@ impl TaktlichtEngine {
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
             width: w,
             height: h,
             present_mode: wgpu::PresentMode::AutoVsync,
@@ -158,7 +159,8 @@ impl TaktlichtEngine {
         render_visualizer(self.visualizer, &mut self.draw_list, &frame, &ctx);
 
         match self.surface.get_current_texture() {
-            Ok(output) => {
+            wgpu::CurrentSurfaceTexture::Success(output)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(output) => {
                 let view = output
                     .texture
                     .create_view(&wgpu::TextureViewDescriptor::default());
@@ -174,14 +176,16 @@ impl TaktlichtEngine {
                     step_dt,
                     &self.draw_list,
                 );
-                output.present();
+                self.queue.present(output);
                 true
             }
-            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.surface_config);
                 false
             }
-            Err(_) => false,
+            wgpu::CurrentSurfaceTexture::Timeout
+            | wgpu::CurrentSurfaceTexture::Occluded
+            | wgpu::CurrentSurfaceTexture::Validation => false,
         }
     }
 }

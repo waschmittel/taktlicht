@@ -24,15 +24,18 @@ pub fn start_loopback(inbox: Arc<Mutex<PcmInbox>>) -> Result<(CpalGuard, String)
         .ok()
         .and_then(|mut devs| {
             devs.find(|d| {
-                d.name()
-                    .map(|n| n.to_ascii_lowercase().contains("monitor"))
+                d.description()
+                    .map(|desc| desc.name().to_ascii_lowercase().contains("monitor"))
                     .unwrap_or(false)
             })
         })
         .or_else(|| host.default_input_device())
         .ok_or_else(|| "no audio monitor/input device found".to_string())?;
 
-    let dev_name = device.name().unwrap_or_else(|_| "System Audio".to_string());
+    let dev_name = device
+        .description()
+        .map(|desc| desc.name().to_string())
+        .unwrap_or_else(|_| "System Audio".to_string());
 
     #[cfg(target_os = "windows")]
     let supported = device
@@ -45,14 +48,14 @@ pub fn start_loopback(inbox: Arc<Mutex<PcmInbox>>) -> Result<(CpalGuard, String)
         .map_err(|e| format!("failed reading input config: {e}"))?;
 
     let channels = supported.channels() as usize;
-    let sample_rate = supported.sample_rate().0;
+    let sample_rate = supported.sample_rate();
     let err_fn = |err| eprintln!("audio stream error: {err}");
 
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => {
             let inbox_c = Arc::clone(&inbox);
             device.build_input_stream(
-                &supported.into(),
+                supported.into(),
                 move |data: &[f32], _| {
                     if let Ok(mut g) = inbox_c.lock() {
                         g.push(data, channels, sample_rate);
@@ -65,7 +68,7 @@ pub fn start_loopback(inbox: Arc<Mutex<PcmInbox>>) -> Result<(CpalGuard, String)
         cpal::SampleFormat::I16 => {
             let inbox_c = Arc::clone(&inbox);
             device.build_input_stream(
-                &supported.into(),
+                supported.into(),
                 move |data: &[i16], _| {
                     let conv: Vec<f32> = data.iter().map(|&s| s as f32 / 32768.0).collect();
                     if let Ok(mut g) = inbox_c.lock() {
@@ -79,7 +82,7 @@ pub fn start_loopback(inbox: Arc<Mutex<PcmInbox>>) -> Result<(CpalGuard, String)
         cpal::SampleFormat::U16 => {
             let inbox_c = Arc::clone(&inbox);
             device.build_input_stream(
-                &supported.into(),
+                supported.into(),
                 move |data: &[u16], _| {
                     let conv: Vec<f32> = data.iter().map(|&s| (s as f32 / 32768.0) - 1.0).collect();
                     if let Ok(mut g) = inbox_c.lock() {

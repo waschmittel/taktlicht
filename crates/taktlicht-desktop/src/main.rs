@@ -342,7 +342,7 @@ impl ApplicationHandler for TaktlichtApp {
         }
 
         let size = window.inner_size();
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance
             .create_surface(Arc::clone(&window))
             .expect("failed creating wgpu surface");
@@ -351,19 +351,18 @@ impl ApplicationHandler for TaktlichtApp {
             power_preference: wgpu::PowerPreference::LowPower,
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         }))
         .expect("no compatible GPU adapter found");
 
-        let (device, queue) = pollster::block_on(adapter.request_device(
-            &wgpu::DeviceDescriptor {
-                label: Some("taktlicht.device"),
-                required_features: wgpu::Features::empty(),
-                required_limits:
-                    wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-            },
-            None,
-        ))
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("taktlicht.device"),
+            required_features: wgpu::Features::empty(),
+            required_limits:
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            ..Default::default()
+        }))
         .expect("failed requesting GPU device");
 
         let caps = surface.get_capabilities(&adapter);
@@ -377,6 +376,7 @@ impl ApplicationHandler for TaktlichtApp {
         let surface_config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
             width: size.width.max(1),
             height: size.height.max(1),
             present_mode: wgpu::PresentMode::AutoVsync,
@@ -656,7 +656,8 @@ impl ApplicationHandler for TaktlichtApp {
                     }
 
                     match gpu.surface.get_current_texture() {
-                        Ok(output) => {
+                        wgpu::CurrentSurfaceTexture::Success(output)
+                        | wgpu::CurrentSurfaceTexture::Suboptimal(output) => {
                             let view = output
                                 .texture
                                 .create_view(&wgpu::TextureViewDescriptor::default());
@@ -689,17 +690,15 @@ impl ApplicationHandler for TaktlichtApp {
                                     &mut self.demo_mode,
                                 );
                             }
-                            output.present();
+                            gpu.queue.present(output);
                         }
-                        Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                        wgpu::CurrentSurfaceTexture::Lost
+                        | wgpu::CurrentSurfaceTexture::Outdated => {
                             gpu.surface.configure(&gpu.device, &gpu.surface_config);
                         }
-                        Err(wgpu::SurfaceError::OutOfMemory) => {
-                            self.persist_config();
-                            event_loop.exit();
-                            return;
-                        }
-                        Err(wgpu::SurfaceError::Timeout | wgpu::SurfaceError::Other) => {}
+                        wgpu::CurrentSurfaceTexture::Timeout
+                        | wgpu::CurrentSurfaceTexture::Occluded
+                        | wgpu::CurrentSurfaceTexture::Validation => {}
                     }
                 }
 
