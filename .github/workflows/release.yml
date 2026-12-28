@@ -33,6 +33,11 @@ jobs:
       - name: Ensure pinned Rust toolchain
         run: rustup show active-toolchain
 
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos
+
       - name: Build & verify Taktlicht.app + TaktlichtSaver.appex
         run: ./build.sh --app
 
@@ -83,6 +88,11 @@ jobs:
         shell: pwsh
         run: rustup show active-toolchain
 
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows
+
       - name: Build standalone app and .scr screensaver
         shell: pwsh
         run: .\scripts\package-windows-scr.ps1
@@ -132,8 +142,23 @@ jobs:
       - name: Ensure pinned Rust toolchain
         run: rustup show active-toolchain
 
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux
+
       - name: Set up Zig
         uses: mlugg/setup-zig@v2
+
+      - name: Cache Zig build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/zig
+            ~/.cache/cargo-zigbuild
+          key: zig-linux-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            zig-linux-
 
       - name: Install cargo-zigbuild
         uses: taiki-e/install-action@v2
@@ -206,14 +231,23 @@ jobs:
           echo "ANDROID_NDK_HOME=$ndk_dir" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ndk_dir" >> "$GITHUB_ENV"
 
-      - name: Install Android Rust targets & cargo-ndk
+      - name: Install Android Rust targets
         run: |
           rustup show active-toolchain
           rustup target add \
             aarch64-linux-android \
             armv7-linux-androideabi \
             x86_64-linux-android
-          cargo install --locked cargo-ndk
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android
 
       - name: Build libtaktlicht_ffi.so for Android ABIs
         run: |
