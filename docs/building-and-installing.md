@@ -13,6 +13,34 @@ Taktlicht ships in **two modes on every platform**:
 
 ---
 
+## Prebuilt Downloads & Automated Releases (GitHub Actions)
+
+Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) triggers [`.github/workflows/release.yml`](../.github/workflows/release.yml), which builds and publishes both **standalone (non-screensaver)** and **native screensaver** downloads plus `SHA256SUMS.txt`:
+
+- **macOS (Apple Silicon):**
+  - `Taktlicht-macos-standalone-arm64-<ver>.app.zip` — Pure standalone `Taktlicht.app` (no Screen Saver extension).
+  - `Taktlicht-macos-appex-arm64-<ver>.app.zip` — `Taktlicht.app` with embedded `TaktlichtSaver.appex` Screen Saver extension (works both as a standalone app and as a macOS Screen Saver).
+- **Windows (x64):**
+  - `Taktlicht-windows-standalone-x86_64-<ver>.exe` — Standalone desktop app.
+  - `Taktlicht-windows-screensaver-x86_64-<ver>.scr` — Native Windows Screen Saver.
+- **Linux (x64):**
+  - `Taktlicht-linux-standalone-x86_64-<ver>.tar.gz` — Standalone `taktlicht` binary (also supports `--screensaver`).
+- **Android (API 26+, `arm64-v8a`/`armeabi-v7a`/`x86_64`):**
+  - `Taktlicht-android-<ver>.apk` — Dual-mode APK (standalone fullscreen launcher app + `DreamService` Screen Saver).
+
+You can also trigger a dry-run snapshot build (without publishing a GitHub Release) via **Actions → Release → Run workflow** (`workflow_dispatch`).
+
+### Unsigned Release Downloads (macOS & Windows)
+Prebuilt GitHub Release binaries are self-signed (no paid Apple Developer ID or Windows Authenticode certificate):
+- **macOS:** After unzipping and moving `Taktlicht.app` to `/Applications`, clear the download quarantine attribute:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/Taktlicht.app
+  ```
+  (Or open **System Settings → Privacy & Security → Open Anyway**.)
+- **Windows:** Right-click the downloaded `.exe` or `.scr` → **Properties** → check **Unblock** → **OK** (and click **More info → Run anyway** if SmartScreen prompts).
+
+---
+
 ## Prerequisites
 
 ### All Platforms

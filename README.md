@@ -114,7 +114,7 @@ Right-click `target\release\Taktlicht.scr` → **Install** (or copy to `C:\Windo
 | `./build.sh` | Compiles `macos/taktlicht_tap` (macOS), runs `fmt`/`clippy`/`test`, builds `taktlicht` (`--debug`, `--skip-tests`, `--app`) |
 | `./scripts/check.sh` | Runs the full local CI gate (`swiftc -warnings-as-errors`, `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`) |
 | `./scripts/run.sh [args...]` | Ensures `macos/taktlicht_tap` is up to date and runs `taktlicht` in release mode |
-| `./scripts/package-macos-app.sh` | Builds `libtaktlicht_ffi.a`, compiles & links `TaktlichtSaver.appex`, generates OLED icon/thumbnails, and signs `target/release/Taktlicht.app` |
+| `./scripts/package-macos-app.sh` | Builds `libtaktlicht_ffi.a`, compiles & links `TaktlichtSaver.appex` (or pass `--standalone-only` for a pure standalone `.app`), generates OLED icon/thumbnails, and signs `target/release/Taktlicht.app` |
 | `./scripts/verify-macos-appex.sh` | Verifies code signatures, App Sandbox & Metal/network entitlements, ObjC classes, and linked FFI symbols |
 | `./scripts/install-macos-saver.sh` | Installs `Taktlicht.app` to `/Applications` (`--app-only` for standalone app only, default registers Screen Saver, `--with-audio-bridge`, `--uninstall-bridge`, `--uninstall`) |
 | `./scripts/package-windows-scr.ps1` | Builds `target\release\taktlicht.exe` and stages `target\release\Taktlicht.scr` on Windows |

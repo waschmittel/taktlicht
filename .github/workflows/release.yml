@@ -1,0 +1,275 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Build macOS (Standalone App + Screen Saver .appex)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compute version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            v="${GITHUB_REF#refs/tags/}"; v="${v#v}"
+          else
+            v="snap-$(date -u +%Y-%m-%d)"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure pinned Rust toolchain
+        run: rustup show active-toolchain
+
+      - name: Build & verify Taktlicht.app + TaktlichtSaver.appex
+        run: ./build.sh --app
+
+      - name: Package macOS downloads (full app+saver and standalone-only app)
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          arch="$(uname -m)"
+          mkdir -p out
+
+          # 1. Full bundle: double-clickable standalone app + embedded TaktlichtSaver.appex
+          ditto -c -k --keepParent target/release/Taktlicht.app \
+            "out/Taktlicht-macos-appex-${arch}-${v}.app.zip"
+
+          # 2. Pure standalone (non-screensaver) bundle without PlugIns/TaktlichtSaver.appex
+          ./scripts/package-macos-app.sh --no-build --standalone-only
+          test ! -d target/release/Taktlicht.app/Contents/PlugIns
+          codesign --verify --strict target/release/Taktlicht.app
+          ditto -c -k --keepParent target/release/Taktlicht.app \
+            "out/Taktlicht-macos-standalone-${arch}-${v}.app.zip"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-${{ steps.ver.outputs.version }}
+          path: out/*
+
+  windows:
+    name: Build Windows (Standalone .exe + Screen Saver .scr)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compute version
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $v = $env:GITHUB_REF -replace '^refs/tags/', ''
+            $v = $v -replace '^v', ''
+          } else {
+            $v = "snap-" + (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Ensure pinned Rust toolchain
+        shell: pwsh
+        run: rustup show active-toolchain
+
+      - name: Build standalone app and .scr screensaver
+        shell: pwsh
+        run: .\scripts\package-windows-scr.ps1
+
+      - name: Package Windows downloads
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item target\release\taktlicht.exe "out\Taktlicht-windows-standalone-x86_64-$v.exe"
+          Copy-Item target\release\Taktlicht.scr "out\Taktlicht-windows-screensaver-x86_64-$v.scr"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ steps.ver.outputs.version }}
+          path: out/*
+
+  linux:
+    name: Build Linux (Standalone + --screensaver)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compute version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            v="${GITHUB_REF#refs/tags/}"; v="${v#v}"
+          else
+            v="snap-$(date -u +%Y-%m-%d)"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libasound2-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libvulkan-dev
+
+      - name: Ensure pinned Rust toolchain
+        run: rustup show active-toolchain
+
+      - name: Build & test
+        run: ./build.sh
+
+      - name: Package Linux tarball
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          stage="taktlicht-linux-x86_64-${v}"
+          mkdir -p "$stage" out
+          cp target/release/taktlicht README.md docs/building-and-installing.md "$stage/"
+          tar -czf "out/Taktlicht-linux-standalone-x86_64-${v}.tar.gz" "$stage"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ steps.ver.outputs.version }}
+          path: out/*
+
+  android:
+    name: Build Android (Standalone App + DreamService APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compute version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            v="${GITHUB_REF#refs/tags/}"; v="${v#v}"
+          else
+            v="snap-$(date -u +%Y-%m-%d)"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Install Android SDK components (API 35, CMake 3.22.1, NDK)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;27.2.12479018" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install Android Rust targets & cargo-ndk
+        run: |
+          rustup show active-toolchain
+          rustup target add \
+            aarch64-linux-android \
+            armv7-linux-androideabi \
+            x86_64-linux-android
+          cargo install --locked cargo-ndk
+
+      - name: Build libtaktlicht_ffi.so for Android ABIs
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            -o android/app/src/main/jniLibs \
+            build --release -p taktlicht-ffi
+
+      - name: Build Android APK
+        run: |
+          gradle -p android :app:assembleRelease
+          v="${{ steps.ver.outputs.version }}"
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk \
+            "out/Taktlicht-android-${v}.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-${{ steps.ver.outputs.version }}
+          path: out/*
+
+  release:
+    name: Create GitHub Release
+    needs: [macos, windows, linux, android]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      - name: Collect release assets and checksums
+        run: |
+          mkdir -p release-assets
+          find artifacts -type f -exec cp {} release-assets/ \;
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-assets
+
+      - name: Write release notes
+        run: |
+          v="${GITHUB_REF#refs/tags/}"; v="${v#v}"
+          docs_url="https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/building-and-installing.md"
+          cat > notes.md <<EOF
+          ## Downloads
+
+          ### Standalone Apps (Non-Screensaver)
+          Run Taktlicht anytime as a windowed or borderless fullscreen OLED visualizer (\`F\` for fullscreen, \`←\`/\`→\` for visualizers, \`C\` for color schemes, \`D\` for display emulations, \`M\` for live/demo audio):
+
+          | File | Platform | Notes |
+          | --- | --- | --- |
+          | \`Taktlicht-macos-standalone-arm64-${v}.app.zip\` | macOS 14.2+ (Apple Silicon) | Pure standalone \`Taktlicht.app\` (no Screen Saver extension); live system audio via Core Audio Tap |
+          | \`Taktlicht-windows-standalone-x86_64-${v}.exe\` | Windows 10 / 11 (x64) | Standalone desktop app with native WASAPI loopback audio |
+          | \`Taktlicht-linux-standalone-x86_64-${v}.tar.gz\` | Linux (x64, Wayland/X11) | Standalone \`taktlicht\` binary (PipeWire / PulseAudio monitor); also supports \`--screensaver\` for \`hypridle\`/\`swayidle\`/\`xscreensaver\` |
+          | \`Taktlicht-android-${v}.apk\` | Android 8.0+ (API 26+) | Dual-mode APK: standalone pure-black fullscreen app **and** Daydream Screen Saver |
+
+          ### Native Screen Savers
+
+          | File | Platform | Notes |
+          | --- | --- | --- |
+          | \`Taktlicht-macos-appex-arm64-${v}.app.zip\` | macOS 14.2+ (Apple Silicon) | \`Taktlicht.app\` with embedded \`TaktlichtSaver.appex\` Screen Saver extension (also works as a double-clickable standalone app) |
+          | \`Taktlicht-windows-screensaver-x86_64-${v}.scr\` | Windows 10 / 11 (x64) | Native Windows Screen Saver (right-click → **Install**) with WASAPI loopback |
+          | \`Taktlicht-android-${v}.apk\` | Android 8.0+ (API 26+) | Select **Taktlicht** under **Settings → Display → Screen saver** |
+
+          ## Installing Unsigned Builds
+
+          > [!NOTE]
+          > Releases are self-signed (no paid Apple Developer ID or Windows Authenticode certificate), so macOS, Windows, and Android will show a standard first-run warning.
+
+          | Platform | First-run setup |
+          | --- | --- |
+          | **macOS** | Unzip, move \`Taktlicht.app\` to \`/Applications\`, clear quarantine (\`xattr -dr com.apple.quarantine /Applications/Taktlicht.app\`) or use **System Settings → Privacy & Security → Open Anyway**, and launch \`Taktlicht.app\` once to grant **System Audio Recording** permission. For the \`.appex\` Screen Saver, select **Taktlicht** in **System Settings → Screen Saver** (and optionally run \`/Applications/Taktlicht.app/Contents/MacOS/taktlicht --audio-bridge\` or \`./scripts/install-macos-saver.sh --with-audio-bridge\` for live system audio in the sandboxed saver). |
+          | **Windows** | Right-click the \`.exe\` or \`.scr\` → **Properties** → check **Unblock** → **OK**. For \`.scr\`, right-click → **Install**. If SmartScreen prompts, click **More info → Run anyway**. |
+          | **Linux** | Extract the \`.tar.gz\` and run \`./taktlicht\` (or \`./taktlicht --screensaver\` from your idle daemon). |
+          | **Android** | Sideload the APK, open **Taktlicht** once to grant \`RECORD_AUDIO\` permission (swipe left/right for visualizers, tap for palettes, double-tap for CRT/VFD), and optionally select **Taktlicht** under **Settings → Display → Screen saver**. |
+
+          Checksums are included in \`SHA256SUMS.txt\`. See [Building & Installing](${docs_url}) for full instructions.
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          files: release-assets/*
+          body_path: notes.md
+          generate_release_notes: true

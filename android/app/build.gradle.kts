@@ -22,6 +22,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Sign with Android's debug keystore when no custom release keystore is supplied so
+            // CI-built APKs can be sideloaded directly onto devices.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

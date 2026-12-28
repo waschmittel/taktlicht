@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS (tap + Rust + .appex)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Ensure pinned Rust toolchain
+        run: rustup show active-toolchain
+
+      - name: Build, test, package, and verify .appex
+        run: ./build.sh --app
+
+      - name: Verify standalone-only macOS packaging
+        run: |
+          ./scripts/package-macos-app.sh --no-build --standalone-only
+          test ! -d target/release/Taktlicht.app/Contents/PlugIns
+          codesign --verify --strict target/release/Taktlicht.app
+
+  linux:
+    name: Linux (fmt + clippy + test + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libasound2-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libvulkan-dev
+
+      - name: Ensure pinned Rust toolchain
+        run: rustup show active-toolchain
+
+      - name: Build & test
+        run: ./build.sh
+
+  windows:
+    name: Windows (fmt + clippy + test + .exe/.scr)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Ensure pinned Rust toolchain
+        shell: pwsh
+        run: rustup show active-toolchain
+
+      - name: Build & test standalone .exe and .scr
+        shell: pwsh
+        run: .\scripts\package-windows-scr.ps1
