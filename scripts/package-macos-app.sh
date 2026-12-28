@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Packages a self-contained macOS Taktlicht.app bundle at target/release/Taktlicht.app.
+# Usage:
+#   ./scripts/package-macos-app.sh             # Builds release binary + tap helper, then packages .app
+#   ./scripts/package-macos-app.sh --no-build  # Packages existing target/release/taktlicht + macos/taktlicht_tap
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "Error: package-macos-app.sh can only be run on macOS." >&2
+  exit 1
+fi
+
+NO_BUILD=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-build) NO_BUILD=1 ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ "$NO_BUILD" -eq 0 ]]; then
+  "$ROOT_DIR/build.sh" --skip-tests
+fi
+
+BIN="target/release/taktlicht"
+TAP="macos/taktlicht_tap"
+if [[ ! -x "$BIN" ]]; then
+  echo "Error: $BIN not found. Run ./build.sh first." >&2
+  exit 1
+fi
+if [[ ! -x "$TAP" ]]; then
+  echo "Error: $TAP not found. Run ./build.sh first." >&2
+  exit 1
+fi
+
+VERSION="$(awk -F'"' '/^version *=/{print $2; exit}' Cargo.toml)"
+APP_DIR="target/release/Taktlicht.app"
+rm -rf "$APP_DIR"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+
+cp "$BIN" "$APP_DIR/Contents/MacOS/taktlicht"
+cp "$TAP" "$APP_DIR/Contents/MacOS/taktlicht_tap"
+chmod +x "$APP_DIR/Contents/MacOS/taktlicht" "$APP_DIR/Contents/MacOS/taktlicht_tap"
+
+cat > "$APP_DIR/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Taktlicht</string>
+    <key>CFBundleExecutable</key>
+    <string>taktlicht</string>
+    <key>CFBundleIdentifier</key>
+    <string>dev.taktlicht.app</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Taktlicht</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${VERSION}</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.music</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.2</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Taktlicht visualizes real-time system audio on your display. Audio is analyzed locally and never recorded or transmitted.</string>
+</dict>
+</plist>
+PLIST
+
+echo "==> Packaged $APP_DIR (v${VERSION})"

@@ -1,0 +1,33 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/taktlicht-dsp",
+    "crates/taktlicht-render",
+    "crates/taktlicht-desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+
+[workspace.dependencies]
+ab_glyph = "0.2"
+bytemuck = { version = "1.22", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"] }
+cpal = "0.15"
+dirs = "6.0"
+pollster = "0.4"
+rustfft = "6.2"
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+wgpu = "24.0"
+winit = "0.30"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

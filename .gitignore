@@ -1,0 +1,7 @@
+target/
+.DS_Store
+*.swp
+macos/build/
+macos/taktlicht_tap
+.scratch/
+config.toml

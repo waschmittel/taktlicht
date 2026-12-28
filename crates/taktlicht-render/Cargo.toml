@@ -1,0 +1,19 @@
+[package]
+name = "taktlicht-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ab_glyph.workspace = true
+bytemuck.workspace = true
+serde.workspace = true
+taktlicht-dsp = { path = "../taktlicht-dsp" }
+wgpu.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+
+[lints]
+workspace = true

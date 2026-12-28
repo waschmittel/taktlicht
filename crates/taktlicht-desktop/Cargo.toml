@@ -1,0 +1,28 @@
+[package]
+name = "taktlicht-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "taktlicht"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+clap.workspace = true
+dirs.workspace = true
+pollster.workspace = true
+serde.workspace = true
+taktlicht-dsp = { path = "../taktlicht-dsp" }
+taktlicht-render = { path = "../taktlicht-render" }
+toml.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+cpal.workspace = true
+
+[lints]
+workspace = true
