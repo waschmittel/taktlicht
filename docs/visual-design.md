@@ -52,7 +52,7 @@ When designing a **new palette**, verify:
 - **Digital clocks (`#30`, `#38`, `#44`, `#45`, `#49`, `#50`, `#51`, `#52`):**
   - Render via `clock::draw_beat_clock(...)` — sleek embedded **Inter Display** (`ExtraLight 200` / `Light 300`, SIL OFL 1.1) numerals in `palette.ink` at `94%` alpha, with `ClockAlign::Center` centering the tight visual ink bounding box of `HH:MM` horizontally and the `:` pulsing smoothly with `frame.beat` (`alpha = 0.22 + beat * 0.78`) in `palette.low`.
   - Keep clocks unobstructed: never let chaotic bright spectrum bars cross directly over digits without ample separation (`#38` reserves corner-safe perimeter clearance with no corner arc lines; `#45` anchors VU in the lower half; `#50` flanks the visually centered clock symmetrically with stereo pillars; `#51` tucks `HH:MM` cleanly in the upper-right margin with `ClockAlign::Right` and no seconds).
-- **Squircle-Matrix Clock (`#46`):** Uses crisp 5×7 rounded squircle digits that fill upward from the bottom with bass/beat energy.
+- **Squircle-Matrix Clock (`#46`):** Uses retro 5×7 rounded squircle digits with calm dimmed `palette.ink` (`0.30` alpha) for unfilled cells, smooth fractional per-column live 20-band spectrum fill (bass across `HH` → treble across `MM`), and floating peak-hold highlights, with only the `:` pulsing with `frame.beat`.
 - **Analog Clock (`#47`):** Bold `palette.ink` hour/minute hands + `palette.low` second hand driven by `frame.beat_second_display` (holds until each locked beat lands before snapping to exact sub-second wall-clock time so it steps on every beat while staying truthful to real time), surrounded by 12 thick frequency hour-ticks with flat, wider tangential peak caps.
 
 ### 6. Display-Emulation Orthogonality

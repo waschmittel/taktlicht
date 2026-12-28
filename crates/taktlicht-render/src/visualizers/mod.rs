@@ -565,4 +565,77 @@ mod tests {
             "right-side spectrum energy must boost heights on right side (left={avg_left:.1}, right={avg_right:.1})"
         );
     }
+
+    #[test]
+    fn visualizer_46_numbers_show_spectrum_and_only_colon_shows_beat() {
+        let pal = PaletteId::StudioGreen.palette();
+        let ctx = RenderContext {
+            width: 1280.0,
+            height: 800.0,
+            clock: ClockTime {
+                hour: 20,
+                minute: 48,
+            },
+            palette: pal,
+            vu_bands: 24,
+        };
+
+        // Case 1: Pure beat pulse with silent spectrum -> ONLY the centered colon uses palette.low; all digits stay ink
+        let mut beat_only = AnalysisFrame::silent();
+        beat_only.beat = 1.0;
+        let mut list_beat = DrawList::with_capacity(256);
+        render_visualizer(
+            VisualizerId::V46SquircleMatrixClock,
+            &mut list_beat,
+            &beat_only,
+            &ctx,
+        );
+        let mut colon_hits = 0usize;
+        for p in list_beat.instances() {
+            let near_center = (p.p0[0] - ctx.width * 0.5).abs() < 45.0;
+            if near_center {
+                assert_eq!(p.color0[0..3], pal.low[0..3]);
+                assert!(p.color0[3] > 0.95);
+                colon_hits += 1;
+            } else {
+                assert_eq!(
+                    p.color0[0..3],
+                    pal.ink[0..3],
+                    "digits must not light up on beat alone when spectrum is silent"
+                );
+                assert!(
+                    (p.color0[3] - 0.30).abs() < 1e-3,
+                    "unfilled digits should sit at calm 0.30 dimmed ink alpha"
+                );
+            }
+        }
+        assert_eq!(colon_hits, 4, "colon has 4 squircle cells");
+
+        // Case 2: Treble-only spectrum (right half) with zero beat -> right digits fill with spectrum colors, left digits stay ink
+        let mut treble_only = AnalysisFrame::silent();
+        treble_only.bins[32..64].fill(0.95);
+        let mut list_spec = DrawList::with_capacity(256);
+        render_visualizer(
+            VisualizerId::V46SquircleMatrixClock,
+            &mut list_spec,
+            &treble_only,
+            &ctx,
+        );
+        let mut right_colored = 0usize;
+        for p in list_spec.instances() {
+            if p.p0[0] < ctx.width * 0.45 {
+                assert_eq!(
+                    p.color0[0..3],
+                    pal.ink[0..3],
+                    "left-side bass digits must remain ink when only treble bins are active"
+                );
+            } else if p.p0[0] > ctx.width * 0.55 && p.color0[0..3] != pal.ink[0..3] {
+                right_colored += 1;
+            }
+        }
+        assert!(
+            right_colored > 15,
+            "right-side minute digits must display active treble spectrum (got {right_colored} cells)"
+        );
+    }
 }

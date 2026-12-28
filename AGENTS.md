@@ -59,7 +59,7 @@ Taktlicht is a 3-crate Cargo workspace (see `docs/architecture.md` for the full 
    - `CRT + Phosphor` persistence updates on a fixed **30 Hz** step (`0.72` decay per 33.3 ms tick, composited at `0.56` alpha underneath the live beam, clamping values `< 0.008` to exact `0.0` so OLED black stays true zero).
 5. **Clock Invariants:**
    - Every digital clock (`#30`, `#38`, `#44`, `#45`, `#49`, `#50`, `#51`, `#52`) MUST use `clock::draw_beat_clock(...)` (Inter Display `ExtraLight 200` / `Light 300`) so the `:` pulses smoothly with `frame.beat` in `palette.low` (`alpha = 0.22 + beat * 0.78`). `ClockAlign::Center` visually centers the tight ink bounding box of `HH:MM` across all centered digital clocks (`#30`, `#38`, `#44`, `#45`, `#49`, `#50`, `#52`); `#51` uses `ClockAlign::Right`.
-   - `#46` (Squircle-Matrix Beat Clock) is the intentional exception: its digits are 5×7 squircles filling upward with bass/beat energy.
+   - `#46` (Squircle-Matrix Beat Clock) is the intentional exception: its digits are retro 5×7 squircles with calm dimmed ink (`0.30` alpha), smooth fractional per-column live 20-band spectrum fill (bass left → treble right), and floating peak-hold highlights, while only the `:` pulses with `frame.beat`.
    - `#47` (Analog Braun Hands) MUST use `frame.beat_second_display` (advances to exact sub-second wall-clock time on **every locked beat** so even >60 BPM songs step on every beat while staying within 0–1 beat of real time, falling back to whole-second quartz ticks after `1.5 s` without beats) AND render thick radial hour ticks with flat, wider tangential peak caps.
    - `#51` (Corner Clock + Parallax Scroll) displays `HH:MM` only (no seconds).
 6. **Geometry Safety, Smooth Scrolling, & Non-Overlap:**

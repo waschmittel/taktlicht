@@ -306,7 +306,8 @@ pub fn draw_45_squircle_vu_floating_clock(
     );
 }
 
-/// #46 — Squircle-Matrix Beat Clock (5x7 squircle numerals filling upward with bass/beat).
+/// #46 — Squircle-Matrix Spectrum Clock (retro 5x7 squircle numerals with calm dimmed ink,
+/// smooth fractional per-column live spectrum fill, peak-hold highlights, and beat-only `:`).
 pub fn draw_46_squircle_matrix_clock(
     list: &mut DrawList,
     frame: &AnalysisFrame,
@@ -320,16 +321,26 @@ pub fn draw_46_squircle_matrix_clock(
     let total_cols: usize = glyphs.iter().map(|g| g[0].len()).sum::<usize>() + glyphs.len() - 1;
     let rows = 7usize;
 
+    // 4 digits x 5 columns = 20 spectrum columns spanning bass (left of HH) -> treble (right of MM)
+    let digit_cols: usize = text
+        .chars()
+        .enumerate()
+        .filter(|&(_, ch)| ch != ':')
+        .map(|(gi, _)| glyphs[gi][0].len())
+        .sum();
+    let (spec_vals, spec_peaks) = frame.sample_bins(digit_cols.max(1));
+
     let max_cell = ((w * 0.94) / total_cols as f32).min((h * 0.86) / rows as f32);
     let ox = (w - total_cols as f32 * max_cell) * 0.5;
     let oy = (h - rows as f32 * max_cell) * 0.5;
     let gap = (max_cell * 0.22).max(1.4);
     let cell = (max_cell - gap).max(1.5);
     let rad = (cell * 0.34).min(3.5);
-    let fill_rows = ((0.15 + frame.beat * 0.55 + frame.bass * 0.45).clamp(0.0, 1.0) * rows as f32)
-        .round() as usize;
+    let beat_colon = Palette::with_alpha(palette.low, 0.22 + frame.beat.clamp(0.0, 1.0) * 0.78);
+    let dim_ink = Palette::with_alpha(palette.ink, 0.30);
 
     let mut col_off = 0usize;
+    let mut digit_col_off = 0usize;
     for (gi, ch) in text.chars().enumerate() {
         let g = glyphs[gi];
         let is_colon = ch == ':';
@@ -342,21 +353,48 @@ pub fn draw_46_squircle_matrix_clock(
                 let x = ox + (col_off + c) as f32 * max_cell + gap * 0.5;
                 let y = oy + r as f32 * max_cell + gap * 0.5;
                 let col = if is_colon {
-                    Palette::with_alpha(palette.low, 0.28 + frame.beat * 0.72)
-                } else if from_bot < fill_rows {
-                    let base = if from_bot >= 5 {
-                        palette.mid
-                    } else {
-                        palette.low
-                    };
-                    Palette::with_alpha(base, 0.96)
+                    beat_colon
                 } else {
-                    Palette::with_alpha(palette.ink, 0.86)
+                    let bi = (digit_col_off + c).min(spec_vals.len() - 1);
+                    let v = spec_vals[bi].clamp(0.0, 1.0);
+                    let pk = spec_peaks[bi].clamp(0.0, 1.0);
+                    let level_f = v * rows as f32;
+                    let full_rows = level_f.floor() as usize;
+                    let frac = level_f - full_rows as f32;
+                    let pk_row = if pk > 0.06 {
+                        Some(
+                            ((pk * rows as f32).ceil() as usize)
+                                .saturating_sub(1)
+                                .min(rows - 1),
+                        )
+                    } else {
+                        None
+                    };
+
+                    if from_bot < full_rows {
+                        let base = palette.vu_color(from_bot as f32 / rows as f32);
+                        Palette::with_alpha(base, 0.96)
+                    } else if from_bot == full_rows && frac > 0.04 {
+                        let vu = palette.vu_color(from_bot as f32 / rows as f32);
+                        [
+                            dim_ink[0] + (vu[0] - dim_ink[0]) * frac,
+                            dim_ink[1] + (vu[1] - dim_ink[1]) * frac,
+                            dim_ink[2] + (vu[2] - dim_ink[2]) * frac,
+                            0.30 + (0.96 - 0.30) * frac,
+                        ]
+                    } else if pk_row == Some(from_bot) {
+                        Palette::with_alpha(palette.vu_color(pk), 0.85)
+                    } else {
+                        dim_ink
+                    }
                 };
                 list.rect(x, y, cell, cell, rad, col);
             }
         }
         col_off += g[0].len() + 1;
+        if !is_colon {
+            digit_col_off += g[0].len();
+        }
     }
 }
 
