@@ -588,7 +588,7 @@ pub fn draw_50_stereo_pillars_clock(
         h * 0.5,
         font_h,
         ClockWeight::ExtraLight,
-        ClockAlign::VisualCenter,
+        ClockAlign::Center,
         clock,
         frame.beat,
         palette,

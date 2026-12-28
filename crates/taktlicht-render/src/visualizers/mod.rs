@@ -307,45 +307,56 @@ mod tests {
     }
 
     #[test]
-    fn visualizer_50_clock_has_equal_visual_gap_to_left_and_right_bars() {
+    fn all_centered_digital_clocks_are_visually_centered_horizontally() {
         let mut analyzer = Analyzer::new(48_000, 1_700_000_000.0);
         let frame = analyzer.step_demo(0.05, 1_700_000_000.0, GrooveKind::House);
         let w = 1280.0_f32;
         let h = 800.0_f32;
 
-        for (hour, minute) in [(11, 48), (23, 11), (1, 59), (14, 0)] {
-            let ctx = RenderContext {
-                width: w,
-                height: h,
-                clock: ClockTime { hour, minute },
-                palette: PaletteId::StudioGreen.palette(),
-                vu_bands: 24,
-            };
-            let mut list = DrawList::with_capacity(128);
-            render_visualizer(VisualizerId::V50StereoPillarsClock, &mut list, &frame, &ctx);
+        let centered_clocks = [
+            VisualizerId::V30AmbientClockHalo,
+            VisualizerId::V38PerimeterFrameClock,
+            VisualizerId::V44BeatClockHiresVu,
+            VisualizerId::V45SquircleVuFloatingClock,
+            VisualizerId::V49HorizonMirrorClock,
+            VisualizerId::V50StereoPillarsClock,
+            VisualizerId::V52AuroraCurtainClock,
+        ];
 
-            let glyphs: Vec<_> = list
-                .instances()
-                .iter()
-                .filter(|p| p.params[0] == crate::primitives::KIND_GLYPH)
-                .collect();
-            assert_eq!(glyphs.len(), 5);
-            // Because left and right pillar blocks are symmetric around w * 0.5, equal visual gap
-            // holds iff the outer glyph quad midpoint equals w * 0.5 (since all glyphs share equal bilinear pad).
-            let min_x = glyphs
-                .iter()
-                .map(|g| g.p0[0] - g.p1[0])
-                .fold(f32::INFINITY, f32::min);
-            let max_x = glyphs
-                .iter()
-                .map(|g| g.p0[0] + g.p1[0])
-                .fold(f32::NEG_INFINITY, f32::max);
-            let mid_x = 0.5 * (min_x + max_x);
-            assert!(
-                (mid_x - w * 0.5).abs() < 0.5,
-                "for {hour:02}:{minute:02}, clock visual center ({mid_x:.2}) must equal viewport center ({:.2})",
-                w * 0.5
-            );
+        for vis in centered_clocks {
+            for (hour, minute) in [(11, 48), (23, 11), (1, 59), (14, 0)] {
+                let ctx = RenderContext {
+                    width: w,
+                    height: h,
+                    clock: ClockTime { hour, minute },
+                    palette: PaletteId::StudioGreen.palette(),
+                    vu_bands: 24,
+                };
+                let mut list = DrawList::with_capacity(256);
+                render_visualizer(vis, &mut list, &frame, &ctx);
+
+                let glyphs: Vec<_> = list
+                    .instances()
+                    .iter()
+                    .filter(|p| p.params[0] == crate::primitives::KIND_GLYPH)
+                    .collect();
+                assert_eq!(glyphs.len(), 5);
+                let min_x = glyphs
+                    .iter()
+                    .map(|g| g.p0[0] - g.p1[0])
+                    .fold(f32::INFINITY, f32::min);
+                let max_x = glyphs
+                    .iter()
+                    .map(|g| g.p0[0] + g.p1[0])
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let mid_x = 0.5 * (min_x + max_x);
+                assert!(
+                    (mid_x - w * 0.5).abs() < 0.5,
+                    "#{} for {hour:02}:{minute:02}, clock visual center ({mid_x:.2}) must equal viewport center ({:.2})",
+                    vis.code(),
+                    w * 0.5
+                );
+            }
         }
     }
 

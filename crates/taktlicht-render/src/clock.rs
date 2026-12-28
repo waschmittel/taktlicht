@@ -26,11 +26,9 @@ const GLYPH_PAD_EM: f32 = 0.04;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClockAlign {
-    /// Centers the colon `:` horizontally at `x` (keeps `:` stationary as digits change).
-    Center,
     /// Centers the exact tight visual ink bounding box of `HH:MM` horizontally at `x`
-    /// so flanking left/right elements (`#50`) have identical visual distance to the digits.
-    VisualCenter,
+    /// so every centered clock sits symmetrically in the viewport and between flanking bars.
+    Center,
     /// Right-aligns the clock at `x` (`#51`).
     Right,
 }
@@ -221,7 +219,7 @@ pub fn rasterize_clock_atlas(cell_px: u32) -> (u32, u32, Vec<u8>) {
 }
 
 /// Draws a sleek thin sans-serif `HH:MM` clock (Inter Display ExtraLight/Light) whose `:` pulses
-/// with `beat` in `palette.low`. Center alignment locks the colon to `x`, matching the mockups.
+/// with `beat` in `palette.low`. `ClockAlign::Center` centers the exact visual ink bounding box at `x`.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_beat_clock(
     list: &mut DrawList,
@@ -252,10 +250,6 @@ pub fn draw_beat_clock(
 
     let (hh_x, colon_cx, mm_x) = match align {
         ClockAlign::Center => {
-            let half_c = colon_slot * 0.5;
-            (x - half_c - hh_w, x, x + half_c)
-        }
-        ClockAlign::VisualCenter => {
             let half_c = colon_slot * 0.5;
             let raw_hh_x = x - half_c - hh_w;
             let raw_mm_x = x + half_c;
@@ -401,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn draw_beat_clock_emits_5_glyph_quads_and_centers_colon() {
+    fn draw_beat_clock_emits_5_glyph_quads_and_centers_visually() {
         let mut list = DrawList::with_capacity(16);
         let pal = PaletteId::StudioGreen.palette();
         draw_beat_clock(
@@ -422,9 +416,19 @@ mod tests {
         for inst in list.instances() {
             assert_eq!(inst.params[0], KIND_GLYPH);
         }
-        // Colon (index 2) must sit centered horizontally at x = 640 and vertically at y = 400
+        let min_x = list
+            .instances()
+            .iter()
+            .map(|g| g.p0[0] - g.p1[0])
+            .fold(f32::INFINITY, f32::min);
+        let max_x = list
+            .instances()
+            .iter()
+            .map(|g| g.p0[0] + g.p1[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!((0.5 * (min_x + max_x) - 640.0).abs() < 0.5);
+        // Colon (index 2) remains vertically centered at y = 400
         let colon = list.instances()[2];
-        assert!((colon.p0[0] - 640.0).abs() < 1.5);
         assert!((colon.p0[1] - 400.0).abs() < 1.5);
     }
 }
