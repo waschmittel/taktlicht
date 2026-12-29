@@ -35,10 +35,25 @@ object TaktlichtNative {
         cycleMask: Int,
         cyclePalettes: Boolean,
         paletteCycleMask: Int,
+        showNowPlaying: Boolean,
     )
 
     @JvmStatic
     external fun nativeSetDemoMode(handle: Long, demoMode: Boolean)
+
+    @JvmStatic
+    external fun nativeSetNowPlaying(
+        handle: Long,
+        title: String,
+        artist: String,
+        elapsedSecs: Float,
+        durationSecs: Float,
+        isPlaying: Boolean,
+        artworkLuma: ByteArray?,
+    )
+
+    @JvmStatic
+    external fun nativeClearNowPlaying(handle: Long)
 
     @JvmStatic
     external fun nativePushPcm(handle: Long, samples: FloatArray, channels: Int, sampleRate: Int)

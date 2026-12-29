@@ -92,37 +92,66 @@ pub fn draw_horizon_strip(
         }
     }
 
+    let compact = w < h || w < 600.0;
     let cy = y_top + strip_h * 0.53;
     let mut text_left = mx;
 
     // Optional 16x16 proportional Squircle Matrix cover art flush with `mx`
     if let Some(grid) = &info.artwork_luma {
-        let art_size = (strip_h * 0.66).floor().max(24.0);
+        let art_size = if compact {
+            (strip_h * 0.58).floor().clamp(24.0, 48.0)
+        } else {
+            (strip_h * 0.66).floor().max(24.0)
+        };
         let art_y = (cy - art_size * 0.5).round();
         draw_squircle_matrix_cover(list, grid, mx, art_y, art_size, palette);
-        text_left = mx + art_size + (art_size * 0.42).round();
+        let art_gap = if compact {
+            (art_size * 0.30).round()
+        } else {
+            (art_size * 0.42).round()
+        };
+        text_left = mx + art_size + art_gap;
     }
 
-    // 5x7 Squircle Dot-Matrix sizing
-    let cell = (strip_h * 0.042).clamp(1.6, 3.4);
-    let time_cell = cell * 0.92;
+    // 5x7 Squircle Dot-Matrix sizing (smaller & two-line stacked on portrait/narrow viewports)
+    let cell = if compact {
+        (strip_h * 0.028).clamp(1.5, 2.25)
+    } else {
+        (strip_h * 0.042).clamp(1.6, 3.4)
+    };
+    let time_cell = if compact { cell * 0.86 } else { cell * 0.92 };
+    let text_y = if compact { y_top + strip_h * 0.36 } else { cy };
 
-    // Right-aligned tabular timecode (when duration or elapsed is known)
+    // Timecode: separate second line in portrait/compact mode so title gets the full strip width;
+    // right-aligned inline on wide landscape/desktop viewports.
     let mut text_right = w - mx;
     if let Some(time_str) = format_timecode(info.elapsed_secs, info.duration_secs) {
-        let tw = measure_5x7(&time_str, time_cell);
-        let time_x = (w - mx - tw).max(text_left + cell * 8.0);
-        if time_x > text_left + cell * 12.0 {
+        if compact {
+            let time_y = y_top + strip_h * 0.72;
             draw_5x7_text(
                 list,
                 &time_str,
-                time_x,
-                cy,
+                text_left,
+                time_y,
                 time_cell,
                 Palette::with_alpha(palette.ink, 0.48),
-                None,
+                Some((text_left, text_right)),
             );
-            text_right = time_x - cell * 6.0;
+        } else {
+            let tw = measure_5x7(&time_str, time_cell);
+            let time_x = (w - mx - tw).max(text_left + cell * 8.0);
+            if time_x > text_left + cell * 12.0 {
+                draw_5x7_text(
+                    list,
+                    &time_str,
+                    time_x,
+                    cy,
+                    time_cell,
+                    Palette::with_alpha(palette.ink, 0.48),
+                    None,
+                );
+                text_right = time_x - cell * 6.0;
+            }
         }
     }
 
@@ -173,16 +202,16 @@ pub fn draw_horizon_strip(
     let mut cursor = text_left - scroll_x;
 
     if !title.is_empty() {
-        draw_5x7_text(list, &title, cursor, cy, cell, title_col, clip);
+        draw_5x7_text(list, &title, cursor, text_y, cell, title_col, clip);
         cursor += title_w;
     }
     if !title.is_empty() && !artist.is_empty() {
         cursor += sep_gap;
-        draw_5x7_text(list, "·", cursor, cy, cell, sep_col, clip);
+        draw_5x7_text(list, "·", cursor, text_y, cell, sep_col, clip);
         cursor += sep_w + sep_gap;
     }
     if !artist.is_empty() {
-        draw_5x7_text(list, &artist, cursor, cy, cell, artist_col, clip);
+        draw_5x7_text(list, &artist, cursor, text_y, cell, artist_col, clip);
     }
 }
 

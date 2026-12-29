@@ -54,6 +54,12 @@ class TaktlichtSurfaceController(
     private val pcmLock = Any()
     private val pcmQueue = ArrayDeque<PcmChunk>(MAX_QUEUED_CHUNKS)
 
+    private var nowPlayingObserver: TaktlichtNowPlaying? = null
+    @Volatile
+    private var latestNowPlaying: NowPlayingSnapshot? = null
+    @Volatile
+    private var nowPlayingDirty: Boolean = false
+
     private var lastFrameNanos: Long = 0L
     @Volatile
     private var lastLiveAudioMs: Long = 0L
@@ -86,6 +92,7 @@ class TaktlichtSurfaceController(
         if (running) return
         running = true
         startAudioCapture()
+        startNowPlaying()
         lastFrameNanos = System.nanoTime()
         Choreographer.getInstance().postFrameCallback(this)
     }
@@ -95,6 +102,7 @@ class TaktlichtSurfaceController(
         running = false
         Choreographer.getInstance().removeFrameCallback(this)
         stopAudioCapture()
+        stopNowPlaying()
     }
 
     fun release() {
@@ -114,6 +122,7 @@ class TaktlichtSurfaceController(
             System.currentTimeMillis() / 1000.0,
         )
         applyConfig(demoActive = shouldUseDemo(System.currentTimeMillis()))
+        nowPlayingDirty = true
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -131,6 +140,23 @@ class TaktlichtSurfaceController(
         val handle = engineHandle
         if (handle != 0L) {
             drainPcmQueue(handle)
+            if (nowPlayingDirty) {
+                nowPlayingDirty = false
+                val np = latestNowPlaying
+                if (np != null) {
+                    TaktlichtNative.nativeSetNowPlaying(
+                        handle,
+                        np.title,
+                        np.artist,
+                        np.elapsedSecs,
+                        np.durationSecs,
+                        np.isPlaying,
+                        np.artworkLuma,
+                    )
+                } else {
+                    TaktlichtNative.nativeClearNowPlaying(handle)
+                }
+            }
 
             val dt = ((frameTimeNanos - lastFrameNanos).coerceAtLeast(0L) / 1_000_000_000.0f)
                 .coerceAtMost(0.05f)
@@ -198,8 +224,21 @@ class TaktlichtSurfaceController(
             cycleMask = config.cycleMask,
             cyclePalettes = config.cyclePalettes,
             paletteCycleMask = config.paletteCycleMask,
+            showNowPlaying = config.showNowPlaying,
         )
         lastDemoModeSent = demoActive
+    }
+
+    private fun startNowPlaying() {
+        val observer = nowPlayingObserver ?: TaktlichtNowPlaying(context) { snap ->
+            latestNowPlaying = snap
+            nowPlayingDirty = true
+        }.also { nowPlayingObserver = it }
+        observer.start()
+    }
+
+    private fun stopNowPlaying() {
+        nowPlayingObserver?.stop()
     }
 
     fun startAudioCapture() {

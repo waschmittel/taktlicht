@@ -22,6 +22,8 @@ enum TaktlichtSettings {
         static let cyclePalettes = "cyclePalettes"
         /// Bitmask of color schemes included when palette cycling is enabled (bit `i` = palette index `i`).
         static let paletteCycleMask = "paletteCycleMask"
+        /// Show the Horizon Baseline Strip when OS Now Playing metadata is available.
+        static let showNowPlaying = "showNowPlaying"
     }
 
     enum AudioMode: Int {
@@ -48,6 +50,7 @@ enum TaktlichtSettings {
             Key.cycleMask: Int(taktlicht_visualizer_all_mask()),
             Key.cyclePalettes: false,
             Key.paletteCycleMask: Int(taktlicht_palette_all_mask()),
+            Key.showNowPlaying: true,
         ]
     }
 
@@ -94,6 +97,13 @@ enum TaktlichtSettings {
         }
         let raw = UInt32(truncatingIfNeeded: d.integer(forKey: Key.paletteCycleMask)) & all
         return raw == 0 ? all : raw
+    }
+
+    static func loadShowNowPlaying(from d: ScreenSaverDefaults) -> Bool {
+        if d.object(forKey: Key.showNowPlaying) == nil {
+            return true
+        }
+        return d.bool(forKey: Key.showNowPlaying)
     }
 
     static func loadVuBands(from d: ScreenSaverDefaults) -> Int {

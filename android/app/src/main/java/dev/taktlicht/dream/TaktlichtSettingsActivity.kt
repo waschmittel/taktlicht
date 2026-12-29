@@ -1,8 +1,10 @@
 package dev.taktlicht.dream
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -22,6 +24,22 @@ import android.widget.TextView
  * and the standalone `TaktlichtActivity` app (long-press).
  */
 class TaktlichtSettingsActivity : Activity() {
+    private var notifAccessBtn: Button? = null
+
+    override fun onResume() {
+        super.onResume()
+        updateNotifAccessButton()
+    }
+
+    private fun updateNotifAccessButton() {
+        val granted = TaktlichtNowPlaying.hasNotificationAccess(this)
+        notifAccessBtn?.text = if (granted) {
+            "Notification Access (Now Playing): Granted ✓"
+        } else {
+            "Grant Notification Access (Track & Cover Art)"
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -93,6 +111,32 @@ class TaktlichtSettingsActivity : Activity() {
 
         addLabel("Display Emulation")
         val dispSpinner = addSpinner(dispNames, current.display)
+
+        val showNowPlayingCheck = CheckBox(this).apply {
+            text = "Show Now Playing Strip (Track & 16×16 Cover Art)"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            isChecked = current.showNowPlaying
+        }
+        root.addView(showNowPlayingCheck)
+
+        val accessBtn = Button(this).apply {
+            textSize = 12f
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+        notifAccessBtn = accessBtn
+        updateNotifAccessButton()
+        root.addView(accessBtn)
+
+        val showWhenLockedCheck = CheckBox(this).apply {
+            text = "Show over Lock Screen (keep awake while locked)"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            isChecked = current.showWhenLocked
+        }
+        root.addView(showWhenLockedCheck)
 
         addLabel("Audio Source")
         val audioSpinner = addSpinner(
@@ -335,6 +379,8 @@ class TaktlichtSettingsActivity : Activity() {
                         cycleMask = if (visMask == 0) TaktlichtNative.nativeAllVisualizersMask() else visMask,
                         cyclePalettes = cyclePalettesCheck.isChecked,
                         paletteCycleMask = if (palMask == 0) TaktlichtNative.nativeAllPalettesMask() else palMask,
+                        showNowPlaying = showNowPlayingCheck.isChecked,
+                        showWhenLocked = showWhenLockedCheck.isChecked,
                     ),
                 )
                 finish()

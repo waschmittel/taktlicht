@@ -90,6 +90,25 @@ void taktlicht_engine_set_cycle_mask(TaktlichtEngine *engine, uint32_t mask);
 void taktlicht_engine_set_cycle_palettes(TaktlichtEngine *engine, bool enabled);
 void taktlicht_engine_set_palette_cycle_mask(TaktlichtEngine *engine, uint32_t mask);
 void taktlicht_engine_set_vu_bands(TaktlichtEngine *engine, uint32_t bands);
+void taktlicht_engine_set_show_now_playing(TaktlichtEngine *engine, bool enabled);
+
+/**
+ * Updates live OS Now Playing metadata for the Horizon Baseline Strip and exact track-change
+ * auto-cycling. `artwork_luma` may be NULL or point to 256 row-major 16x16 luminance bytes.
+ */
+void taktlicht_engine_set_now_playing(
+    TaktlichtEngine *engine,
+    const char *title,
+    const char *artist,
+    float elapsed_secs,
+    float duration_secs,
+    bool is_playing,
+    const uint8_t *artwork_luma,
+    size_t artwork_luma_len
+);
+
+/** Clears any active Now Playing metadata (hides the Horizon Baseline Strip). */
+void taktlicht_engine_clear_now_playing(TaktlichtEngine *engine);
 
 /* ---- Audio Ingestion & Frame Rendering ---- */
 

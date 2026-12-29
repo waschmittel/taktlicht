@@ -118,6 +118,7 @@ final class TaktlichtSaverView: ScreenSaverView {
         let cycleMask = TaktlichtSettings.loadCycleMask(from: d)
         let cyclePalettes = TaktlichtSettings.loadCyclePalettes(from: d)
         let paletteMask = TaktlichtSettings.loadPaletteCycleMask(from: d)
+        let showNowPlaying = TaktlichtSettings.loadShowNowPlaying(from: d)
         audioMode = TaktlichtSettings.AudioMode(rawValue: d.integer(forKey: TaktlichtSettings.Key.audioMode))
             ?? .liveWithDemoFallback
 
@@ -132,6 +133,7 @@ final class TaktlichtSaverView: ScreenSaverView {
         taktlicht_engine_set_cycle_mask(engine, cycleMask)
         taktlicht_engine_set_cycle_palettes(engine, cyclePalettes)
         taktlicht_engine_set_palette_cycle_mask(engine, paletteMask)
+        taktlicht_engine_set_show_now_playing(engine, showNowPlaying)
         taktlicht_engine_set_demo_mode(engine, audioMode == .demoOnly)
     }
 

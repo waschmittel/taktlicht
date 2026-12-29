@@ -26,6 +26,10 @@ data class TaktlichtConfig(
     val cyclePalettes: Boolean = false,
     /** Bitmask of enabled color schemes for palette cycling (bit `i` = palette index `i`). */
     val paletteCycleMask: Int = 0x01FF,
+    /** Show the Horizon Baseline Strip with live OS track metadata & 16x16 squircle cover art. */
+    val showNowPlaying: Boolean = true,
+    /** Keep Taktlicht visible over the lock screen (`setShowWhenLocked`) without unlocking. */
+    val showWhenLocked: Boolean = true,
 ) {
     val forceDemo: Boolean
         get() = audioSource == TaktlichtPrefs.AUDIO_DEMO
@@ -60,6 +64,8 @@ object TaktlichtPrefs {
     private const val KEY_CYCLE_MASK = "cycle_mask"
     private const val KEY_CYCLE_PALETTES = "cycle_palettes"
     private const val KEY_PALETTE_CYCLE_MASK = "palette_cycle_mask"
+    private const val KEY_SHOW_NOW_PLAYING = "show_now_playing"
+    private const val KEY_SHOW_WHEN_LOCKED = "show_when_locked"
     private const val DEFAULT_ALL_VIS_MASK = 0x01FF_FFFF
     private const val DEFAULT_ALL_PAL_MASK = 0x01FF
 
@@ -95,6 +101,8 @@ object TaktlichtPrefs {
             cycleMask = if (rawVisMask == 0) DEFAULT_ALL_VIS_MASK else rawVisMask,
             cyclePalettes = sp.getBoolean(KEY_CYCLE_PALETTES, false),
             paletteCycleMask = if (rawPalMask == 0) DEFAULT_ALL_PAL_MASK else rawPalMask,
+            showNowPlaying = sp.getBoolean(KEY_SHOW_NOW_PLAYING, true),
+            showWhenLocked = sp.getBoolean(KEY_SHOW_WHEN_LOCKED, true),
         )
     }
 
@@ -118,6 +126,8 @@ object TaktlichtPrefs {
             .putInt(KEY_CYCLE_MASK, if (validVisMask == 0) DEFAULT_ALL_VIS_MASK else validVisMask)
             .putBoolean(KEY_CYCLE_PALETTES, config.cyclePalettes)
             .putInt(KEY_PALETTE_CYCLE_MASK, if (validPalMask == 0) DEFAULT_ALL_PAL_MASK else validPalMask)
+            .putBoolean(KEY_SHOW_NOW_PLAYING, config.showNowPlaying)
+            .putBoolean(KEY_SHOW_WHEN_LOCKED, config.showWhenLocked)
             .apply()
     }
 }

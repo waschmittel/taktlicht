@@ -73,7 +73,8 @@ Java_dev_taktlicht_dream_TaktlichtNative_nativeConfigure(
     jint visualizer, jint palette, jint display, jint groove,
     jint vuBands, jboolean demoMode, jint autoCycleMinutes,
     jboolean autoCycleTrackChange, jint cycleMask,
-    jboolean cyclePalettes, jint paletteCycleMask
+    jboolean cyclePalettes, jint paletteCycleMask,
+    jboolean showNowPlaying
 ) {
     (void)env; (void)clazz;
     AndroidEngineBox *box = (AndroidEngineBox *)(uintptr_t)handle;
@@ -90,6 +91,7 @@ Java_dev_taktlicht_dream_TaktlichtNative_nativeConfigure(
     taktlicht_engine_set_cycle_mask(eng, (uint32_t)cycleMask);
     taktlicht_engine_set_cycle_palettes(eng, cyclePalettes == JNI_TRUE);
     taktlicht_engine_set_palette_cycle_mask(eng, (uint32_t)paletteCycleMask);
+    taktlicht_engine_set_show_now_playing(eng, showNowPlaying == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL
@@ -100,6 +102,60 @@ Java_dev_taktlicht_dream_TaktlichtNative_nativeSetDemoMode(
     AndroidEngineBox *box = (AndroidEngineBox *)(uintptr_t)handle;
     if (!box) return;
     taktlicht_engine_set_demo_mode(box->engine, demoMode == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeSetNowPlaying(
+    JNIEnv *env, jclass clazz, jlong handle,
+    jstring title, jstring artist,
+    jfloat elapsedSecs, jfloat durationSecs, jboolean isPlaying,
+    jbyteArray artworkLuma
+) {
+    (void)clazz;
+    AndroidEngineBox *box = (AndroidEngineBox *)(uintptr_t)handle;
+    if (!box) return;
+
+    const char *title_c = title ? (*env)->GetStringUTFChars(env, title, NULL) : NULL;
+    const char *artist_c = artist ? (*env)->GetStringUTFChars(env, artist, NULL) : NULL;
+    jbyte *luma_ptr = NULL;
+    jsize luma_len = 0;
+    if (artworkLuma) {
+        luma_len = (*env)->GetArrayLength(env, artworkLuma);
+        if (luma_len > 0) {
+            luma_ptr = (*env)->GetByteArrayElements(env, artworkLuma, NULL);
+        }
+    }
+
+    taktlicht_engine_set_now_playing(
+        box->engine,
+        title_c,
+        artist_c,
+        elapsedSecs,
+        durationSecs,
+        isPlaying == JNI_TRUE,
+        (const uint8_t *)luma_ptr,
+        (size_t)(luma_ptr ? luma_len : 0)
+    );
+
+    if (luma_ptr) {
+        (*env)->ReleaseByteArrayElements(env, artworkLuma, luma_ptr, JNI_ABORT);
+    }
+    if (artist_c) {
+        (*env)->ReleaseStringUTFChars(env, artist, artist_c);
+    }
+    if (title_c) {
+        (*env)->ReleaseStringUTFChars(env, title, title_c);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeClearNowPlaying(
+    JNIEnv *env, jclass clazz, jlong handle
+) {
+    (void)env; (void)clazz;
+    AndroidEngineBox *box = (AndroidEngineBox *)(uintptr_t)handle;
+    if (!box) return;
+    taktlicht_engine_clear_now_playing(box->engine);
 }
 
 JNIEXPORT void JNICALL

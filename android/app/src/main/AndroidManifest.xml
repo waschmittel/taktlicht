@@ -38,6 +38,17 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
+        <!-- Minimal NotificationListenerService token for MediaSessionManager Now Playing -->
+        <service
+            android:name=".TaktlichtMediaListenerService"
+            android:exported="true"
+            android:label="Taktlicht Now Playing"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Android Daydream Screen Saver -->
         <service
             android:name=".TaktlichtDreamService"

@@ -3,13 +3,13 @@
 //! All `unsafe` surface-handle interop (`CAMetalLayer*`, `ANativeWindow*`, raw C pointers) is
 //! intentionally isolated to this crate so the core crates stay 100% `unsafe_code = "deny"`.
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{CStr, c_char, c_void};
 use std::ptr;
 use std::sync::OnceLock;
 use taktlicht_dsp::{Analyzer, GrooveKind};
 use taktlicht_render::{
-    ClockTime, DisplayMode, DrawList, GpuRenderer, PaletteId, RenderContext, VisualizerId,
-    render_visualizer,
+    ARTWORK_LUMA_LEN, ClockTime, DisplayMode, DrawList, GpuRenderer, NowPlayingInfo, PaletteId,
+    RenderContext, VisualizerId, now_playing, render_visualizer,
 };
 
 /// Opaque GPU-backed Taktlicht engine owned by native Swift/Kotlin/C screensaver shells.
@@ -35,6 +35,11 @@ pub struct TaktlichtEngine {
     palette_cycle_mask: u32,
     cycle_elapsed: f32,
     vu_bands: usize,
+    show_now_playing: bool,
+    now_playing_info: Option<NowPlayingInfo>,
+    now_playing_scroll_time: f32,
+    last_track_identity: Option<(String, String)>,
+    pending_os_track_change: bool,
 }
 
 impl TaktlichtEngine {
@@ -114,6 +119,11 @@ impl TaktlichtEngine {
             palette_cycle_mask: PaletteId::ALL_MASK,
             cycle_elapsed: 0.0,
             vu_bands: 24,
+            show_now_playing: true,
+            now_playing_info: None,
+            now_playing_scroll_time: 0.0,
+            last_track_identity: None,
+            pending_os_track_change: false,
         })
     }
 
@@ -158,23 +168,70 @@ impl TaktlichtEngine {
             self.analyzer.step_live(step_dt, now_epoch_secs)
         };
 
-        if self.auto_cycle_track_change && frame.track_changed {
-            self.advance_auto_cycle();
+        if self.auto_cycle_track_change {
+            let has_os_metadata = self
+                .now_playing_info
+                .as_ref()
+                .is_some_and(NowPlayingInfo::has_text);
+            let triggered = if self.pending_os_track_change {
+                self.pending_os_track_change = false;
+                true
+            } else {
+                !has_os_metadata && frame.track_changed
+            };
+            if triggered {
+                self.advance_auto_cycle();
+            }
+        } else {
+            self.pending_os_track_change = false;
         }
+
+        if let Some(info) = &mut self.now_playing_info
+            && info.is_playing
+        {
+            info.elapsed_secs += step_dt;
+            if info.duration_secs > 0.0 {
+                info.elapsed_secs = info.elapsed_secs.min(info.duration_secs);
+            }
+        }
+        self.now_playing_scroll_time += step_dt;
 
         let logical_w = (self.surface_config.width as f32 / self.scale).max(1.0);
         let logical_h = (self.surface_config.height as f32 / self.scale).max(1.0);
+        let active_now_playing = self
+            .show_now_playing
+            .then_some(self.now_playing_info.as_ref())
+            .flatten()
+            .filter(|info| info.has_text());
+        let strip_h = if active_now_playing.is_some() {
+            now_playing::strip_height(logical_h)
+        } else {
+            0.0
+        };
+        let palette = self.palette.palette();
         let ctx = RenderContext {
             width: logical_w,
-            height: logical_h,
+            height: (logical_h - strip_h).max(1.0),
             clock: ClockTime {
                 hour: hour % 24,
                 minute: minute % 60,
             },
-            palette: self.palette.palette(),
+            palette,
             vu_bands: self.vu_bands,
         };
         render_visualizer(self.visualizer, &mut self.draw_list, &frame, &ctx);
+        if let Some(info) = active_now_playing {
+            now_playing::draw_horizon_strip(
+                &mut self.draw_list,
+                info,
+                frame.beat,
+                &palette,
+                logical_w,
+                logical_h,
+                strip_h,
+                self.now_playing_scroll_time,
+            );
+        }
 
         match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(output)
@@ -588,6 +645,102 @@ pub unsafe extern "C" fn taktlicht_engine_set_vu_bands(engine: *mut TaktlichtEng
     }
 }
 
+/// Shows or hides the Horizon Baseline Strip when OS Now Playing metadata is supplied.
+///
+/// # Safety
+/// `engine` must be null or a valid live `TaktlichtEngine*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taktlicht_engine_set_show_now_playing(
+    engine: *mut TaktlichtEngine,
+    enabled: bool,
+) {
+    if let Some(eng) = unsafe { engine.as_mut() } {
+        eng.show_now_playing = enabled;
+    }
+}
+
+/// Updates live OS Now Playing metadata for the Horizon Baseline Strip and exact track-change
+/// auto-cycling.
+///
+/// # Safety
+/// `engine` must be null or a valid live `TaktlichtEngine*`. Non-null `title` / `artist` must be
+/// NUL-terminated UTF-8 C strings; when `artwork_luma` is non-null and `artwork_luma_len >= 256`,
+/// it must point to at least `artwork_luma_len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taktlicht_engine_set_now_playing(
+    engine: *mut TaktlichtEngine,
+    title: *const c_char,
+    artist: *const c_char,
+    elapsed_secs: f32,
+    duration_secs: f32,
+    is_playing: bool,
+    artwork_luma: *const u8,
+    artwork_luma_len: usize,
+) {
+    let Some(eng) = (unsafe { engine.as_mut() }) else {
+        return;
+    };
+    let title_str = if title.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(title) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    let artist_str = if artist.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(artist) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    let luma = if !artwork_luma.is_null() && artwork_luma_len >= ARTWORK_LUMA_LEN {
+        let slice = unsafe { std::slice::from_raw_parts(artwork_luma, ARTWORK_LUMA_LEN) };
+        let mut arr = [0u8; ARTWORK_LUMA_LEN];
+        arr.copy_from_slice(slice);
+        Some(arr)
+    } else {
+        None
+    };
+
+    let info = NowPlayingInfo {
+        title: title_str,
+        artist: artist_str,
+        elapsed_secs: elapsed_secs.max(0.0),
+        duration_secs: duration_secs.max(0.0),
+        is_playing,
+        artwork_luma: luma,
+    };
+    if !info.has_text() {
+        eng.now_playing_info = None;
+        return;
+    }
+
+    let id = (
+        info.title.trim().to_string(),
+        info.artist.trim().to_string(),
+    );
+    if let Some(prev) = &eng.last_track_identity
+        && *prev != id
+    {
+        eng.pending_os_track_change = true;
+        eng.now_playing_scroll_time = 0.0;
+    }
+    eng.last_track_identity = Some(id);
+    eng.now_playing_info = Some(info);
+}
+
+/// Clears any active Now Playing metadata.
+///
+/// # Safety
+/// `engine` must be null or a valid live `TaktlichtEngine*`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taktlicht_engine_clear_now_playing(engine: *mut TaktlichtEngine) {
+    if let Some(eng) = unsafe { engine.as_mut() } {
+        eng.now_playing_info = None;
+    }
+}
+
 /// Pushes interleaved `f32` PCM samples into the engine's live audio analyzer.
 ///
 /// # Safety
@@ -688,6 +841,18 @@ mod tests {
             taktlicht_engine_set_cycle_palettes(ptr::null_mut(), true);
             taktlicht_engine_set_palette_cycle_mask(ptr::null_mut(), taktlicht_palette_all_mask());
             taktlicht_engine_set_vu_bands(ptr::null_mut(), 24);
+            taktlicht_engine_set_show_now_playing(ptr::null_mut(), true);
+            taktlicht_engine_set_now_playing(
+                ptr::null_mut(),
+                ptr::null(),
+                ptr::null(),
+                0.0,
+                0.0,
+                false,
+                ptr::null(),
+                0,
+            );
+            taktlicht_engine_clear_now_playing(ptr::null_mut());
             taktlicht_engine_push_pcm(ptr::null_mut(), ptr::null(), 0, 2, 48_000);
             assert!(!taktlicht_engine_render_frame(
                 ptr::null_mut(),

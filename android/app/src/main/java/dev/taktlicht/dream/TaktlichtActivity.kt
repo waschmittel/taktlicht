@@ -47,6 +47,7 @@ class TaktlichtActivity : Activity() {
         window.decorView.setBackgroundColor(Color.BLACK)
 
         config = TaktlichtPrefs.load(this)
+        applyLockScreenPolicy()
         controller = TaktlichtSurfaceController(this, config)
 
         val surfaceView = SurfaceView(this).apply {
@@ -112,6 +113,7 @@ class TaktlichtActivity : Activity() {
         enableImmersiveFullscreen()
         val prevSource = config.audioSource
         config = TaktlichtPrefs.load(this)
+        applyLockScreenPolicy()
         if (config.audioSource == TaktlichtPrefs.AUDIO_DEVICE && prevSource != TaktlichtPrefs.AUDIO_DEVICE) {
             projectionPromptedThisSession = false
         }
@@ -169,6 +171,19 @@ class TaktlichtActivity : Activity() {
         projectionPromptedThisSession = true
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         startActivityForResult(mgr.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION)
+    }
+
+    private fun applyLockScreenPolicy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(config.showWhenLocked)
+        } else {
+            @Suppress("DEPRECATION")
+            if (config.showWhenLocked) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            }
+        }
     }
 
     private fun mutateConfig(next: TaktlichtConfig) {
