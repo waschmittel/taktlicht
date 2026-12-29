@@ -2,9 +2,11 @@ package dev.taktlicht.dream
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.view.GestureDetector
@@ -30,12 +32,14 @@ import kotlin.math.abs
 class TaktlichtActivity : Activity() {
     companion object {
         private const val REQ_RECORD_AUDIO = 1001
+        private const val REQ_MEDIA_PROJECTION = 1002
         private const val SWIPE_MIN_DISTANCE_PX = 80f
     }
 
     private lateinit var controller: TaktlichtSurfaceController
     private lateinit var config: TaktlichtConfig
     private lateinit var gestureDetector: GestureDetector
+    private var projectionPromptedThisSession = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,9 +110,17 @@ class TaktlichtActivity : Activity() {
     override fun onResume() {
         super.onResume()
         enableImmersiveFullscreen()
+        val prevSource = config.audioSource
         config = TaktlichtPrefs.load(this)
+        if (config.audioSource == TaktlichtPrefs.AUDIO_DEVICE && prevSource != TaktlichtPrefs.AUDIO_DEVICE) {
+            projectionPromptedThisSession = false
+        }
+        if (config.audioSource != TaktlichtPrefs.AUDIO_DEVICE && TaktlichtAudioCaptureService.isCapturing) {
+            TaktlichtAudioCaptureService.stopCapture(this)
+        }
         controller.updateConfig(config)
         controller.start()
+        maybeRequestDeviceAudioCapture()
     }
 
     override fun onPause() {
@@ -118,6 +130,9 @@ class TaktlichtActivity : Activity() {
 
     override fun onDestroy() {
         controller.release()
+        if (isFinishing) {
+            TaktlichtAudioCaptureService.stopCapture(this)
+        }
         super.onDestroy()
     }
 
@@ -130,8 +145,30 @@ class TaktlichtActivity : Activity() {
         if (requestCode == REQ_RECORD_AUDIO &&
             grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         ) {
-            controller.startAudioVisualizer()
+            controller.startAudioCapture()
+            maybeRequestDeviceAudioCapture()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_MEDIA_PROJECTION && resultCode == RESULT_OK && data != null) {
+            TaktlichtAudioCaptureService.startCapture(this, resultCode, data)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun maybeRequestDeviceAudioCapture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (config.audioSource != TaktlichtPrefs.AUDIO_DEVICE) return
+        if (TaktlichtAudioCaptureService.isCapturing) return
+        if (projectionPromptedThisSession) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+
+        projectionPromptedThisSession = true
+        val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(mgr.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION)
     }
 
     private fun mutateConfig(next: TaktlichtConfig) {

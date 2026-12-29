@@ -266,6 +266,32 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk \
             "out/Taktlicht-android-${v}.apk"
 
+      - name: Verify Android native library DT_SONAME and DT_NEEDED
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          tmp="$(mktemp -d)"
+          unzip -q "out/Taktlicht-android-${v}.apk" 'lib/*/*.so' -d "$tmp"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            ffi="$tmp/lib/${abi}/libtaktlicht_ffi.so"
+            jni="$tmp/lib/${abi}/libtaktlicht_jni.so"
+            readelf -d "$ffi" | grep -q '(SONAME).*\[libtaktlicht_ffi\.so\]' || {
+              echo "ERROR: ${abi}/libtaktlicht_ffi.so missing bare DT_SONAME" >&2
+              readelf -d "$ffi" >&2
+              exit 1
+            }
+            readelf -d "$jni" | grep -q '(NEEDED).*\[libtaktlicht_ffi\.so\]' || {
+              echo "ERROR: ${abi}/libtaktlicht_jni.so does not reference bare libtaktlicht_ffi.so" >&2
+              readelf -d "$jni" >&2
+              exit 1
+            }
+            if readelf -d "$jni" | grep '(NEEDED)' | grep -q '/'; then
+              echo "ERROR: ${abi}/libtaktlicht_jni.so embeds a path in DT_NEEDED" >&2
+              readelf -d "$jni" >&2
+              exit 1
+            fi
+          done
+          rm -rf "$tmp"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-${{ steps.ver.outputs.version }}

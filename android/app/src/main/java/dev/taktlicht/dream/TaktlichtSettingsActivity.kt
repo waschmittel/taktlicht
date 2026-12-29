@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
@@ -94,9 +96,21 @@ class TaktlichtSettingsActivity : Activity() {
 
         addLabel("Audio Source")
         val audioSpinner = addSpinner(
-            listOf("Live Output Audio (Demo Fallback)", "Demo Groove Only"),
-            if (current.forceDemo) 1 else 0,
+            listOf(
+                "Device Audio (System Playback)",
+                "Microphone (Room Audio)",
+                "Demo Groove Only",
+            ),
+            current.audioSource,
         )
+
+        val demoFallbackCheck = CheckBox(this).apply {
+            text = "Demo Groove fallback when silent (off = OLED black / clock)"
+            textSize = 13f
+            setTextColor(Color.rgb(225, 230, 238))
+            isChecked = current.demoFallbackOnSilence
+        }
+        root.addView(demoFallbackCheck)
 
         addLabel("Demo Groove")
         val grooveSpinner = addSpinner(grooveNames, current.groove)
@@ -117,35 +131,122 @@ class TaktlichtSettingsActivity : Activity() {
         }
         root.addView(bandsSeek)
 
-        // Auto-cycle interval in minutes (0 = off)
-        addLabel("Auto-Cycle Interval (minutes, 0 = Off)")
-        val cycleRow = LinearLayout(this).apply {
+        // Auto-cycle mode (Off / Timer in minutes / Track Change via detected silence gap)
+        addLabel("Auto-Cycle Visualizers")
+        val cycleModeSpinner = addSpinner(
+            listOf(
+                "Off",
+                "Every N minutes",
+                "On Track Change (detected silence gap)",
+            ),
+            current.autoCycleMode,
+        )
+
+        val timerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            visibility = if (current.autoCycleMode == TaktlichtPrefs.CYCLE_TIMER) View.VISIBLE else View.GONE
         }
-        val cycleEnabledCheck = CheckBox(this).apply {
-            text = "Cycle every"
-            setTextColor(Color.WHITE)
-            isChecked = current.autoCycleMinutes > 0
+        val timerPrefix = TextView(this).apply {
+            text = "Interval: "
+            setTextColor(Color.rgb(175, 182, 194))
         }
         val cycleMinsInput = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
-            setText((if (current.autoCycleMinutes > 0) current.autoCycleMinutes else 5).toString())
+            setText(current.autoCycleMinutes.coerceIn(1, 1440).toString())
             setTextColor(Color.WHITE)
-            isEnabled = current.autoCycleMinutes > 0
             minWidth = px(64)
         }
         val minsSuffix = TextView(this).apply {
             text = " min"
             setTextColor(Color.rgb(175, 182, 194))
         }
-        cycleEnabledCheck.setOnCheckedChangeListener { _, checked ->
-            cycleMinsInput.isEnabled = checked
+        timerRow.addView(timerPrefix)
+        timerRow.addView(cycleMinsInput)
+        timerRow.addView(minsSuffix)
+        root.addView(timerRow)
+
+        cycleModeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                timerRow.visibility = if (pos == TaktlichtPrefs.CYCLE_TIMER) View.VISIBLE else View.GONE
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        cycleRow.addView(cycleEnabledCheck)
-        cycleRow.addView(cycleMinsInput)
-        cycleRow.addView(minsSuffix)
-        root.addView(cycleRow)
+
+        // Color scheme cycling toggle + checklist
+        val cyclePalettesCheck = CheckBox(this).apply {
+            text = "Also cycle Color Schemes with Visualizer"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            isChecked = current.cyclePalettes
+        }
+        root.addView(cyclePalettesCheck)
+
+        val palCycleSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (current.cyclePalettes) View.VISIBLE else View.GONE
+        }
+        val palCycleHeader = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.rgb(175, 182, 194))
+            setPadding(0, px(6), 0, px(4))
+        }
+        palCycleSection.addView(palCycleHeader)
+
+        val palPresetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val palCheckboxes = mutableListOf<CheckBox>()
+
+        fun updatePalHeader() {
+            val enabled = palCheckboxes.count { it.isChecked }
+            palCycleHeader.text = "Color Schemes to Cycle Through ($enabled / ${palCheckboxes.size})"
+        }
+
+        fun applyPalMask(mask: Int) {
+            val allMask = TaktlichtNative.nativeAllPalettesMask()
+            val effective = if ((mask and allMask) == 0) allMask else (mask and allMask)
+            palCheckboxes.forEachIndexed { idx, cb ->
+                cb.isChecked = (effective and (1 shl idx)) != 0
+            }
+            updatePalHeader()
+        }
+
+        fun addPalPresetButton(title: String, onClick: () -> Unit) {
+            palPresetRow.addView(
+                Button(this).apply {
+                    text = title
+                    textSize = 11f
+                    setOnClickListener { onClick() }
+                },
+            )
+        }
+        addPalPresetButton("All") { applyPalMask(TaktlichtNative.nativeAllPalettesMask()) }
+        addPalPresetButton("Current") { applyPalMask(1 shl palSpinner.selectedItemPosition.coerceAtLeast(0)) }
+        palCycleSection.addView(palPresetRow)
+
+        palNames.forEachIndexed { idx, name ->
+            val cb = CheckBox(this).apply {
+                text = name
+                textSize = 13f
+                setTextColor(Color.rgb(225, 230, 238))
+                isChecked = (current.paletteCycleMask and (1 shl idx)) != 0
+                setOnClickListener {
+                    if (palCheckboxes.none { it.isChecked }) {
+                        isChecked = true
+                    }
+                    updatePalHeader()
+                }
+            }
+            palCheckboxes.add(cb)
+            palCycleSection.addView(cb)
+        }
+        updatePalHeader()
+        root.addView(palCycleSection)
+
+        cyclePalettesCheck.setOnCheckedChangeListener { _, checked ->
+            palCycleSection.visibility = if (checked) View.VISIBLE else View.GONE
+        }
 
         // Visualizer cycle checklist
         val cycleHeader = addLabel("Visualizers to Cycle Through")
@@ -204,15 +305,15 @@ class TaktlichtSettingsActivity : Activity() {
         val saveBtn = Button(this).apply {
             text = "Save & Close"
             setOnClickListener {
-                var mask = 0
+                var visMask = 0
                 checkboxes.forEachIndexed { idx, cb ->
-                    if (cb.isChecked) mask = mask or (1 shl idx)
+                    if (cb.isChecked) visMask = visMask or (1 shl idx)
                 }
-                val mins = if (cycleEnabledCheck.isChecked) {
-                    (cycleMinsInput.text.toString().toIntOrNull() ?: 5).coerceIn(1, 1440)
-                } else {
-                    0
+                var palMask = 0
+                palCheckboxes.forEachIndexed { idx, cb ->
+                    if (cb.isChecked) palMask = palMask or (1 shl idx)
                 }
+                val mins = (cycleMinsInput.text.toString().toIntOrNull() ?: 5).coerceIn(1, 1440)
                 TaktlichtPrefs.save(
                     this@TaktlichtSettingsActivity,
                     TaktlichtConfig(
@@ -221,9 +322,19 @@ class TaktlichtSettingsActivity : Activity() {
                         display = dispSpinner.selectedItemPosition.coerceAtLeast(0),
                         groove = grooveSpinner.selectedItemPosition.coerceAtLeast(0),
                         vuBands = (bandsSeek.progress + 8).coerceIn(8, 48),
-                        forceDemo = audioSpinner.selectedItemPosition == 1,
+                        audioSource = audioSpinner.selectedItemPosition.coerceIn(
+                            TaktlichtPrefs.AUDIO_DEVICE,
+                            TaktlichtPrefs.AUDIO_DEMO,
+                        ),
+                        demoFallbackOnSilence = demoFallbackCheck.isChecked,
+                        autoCycleMode = cycleModeSpinner.selectedItemPosition.coerceIn(
+                            TaktlichtPrefs.CYCLE_OFF,
+                            TaktlichtPrefs.CYCLE_TRACK_CHANGE,
+                        ),
                         autoCycleMinutes = mins,
-                        cycleMask = if (mask == 0) TaktlichtNative.nativeAllVisualizersMask() else mask,
+                        cycleMask = if (visMask == 0) TaktlichtNative.nativeAllVisualizersMask() else visMask,
+                        cyclePalettes = cyclePalettesCheck.isChecked,
+                        paletteCycleMask = if (palMask == 0) TaktlichtNative.nativeAllPalettesMask() else palMask,
                     ),
                 )
                 finish()

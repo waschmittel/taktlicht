@@ -71,7 +71,9 @@ JNIEXPORT void JNICALL
 Java_dev_taktlicht_dream_TaktlichtNative_nativeConfigure(
     JNIEnv *env, jclass clazz, jlong handle,
     jint visualizer, jint palette, jint display, jint groove,
-    jint vuBands, jboolean demoMode, jint autoCycleMinutes, jint cycleMask
+    jint vuBands, jboolean demoMode, jint autoCycleMinutes,
+    jboolean autoCycleTrackChange, jint cycleMask,
+    jboolean cyclePalettes, jint paletteCycleMask
 ) {
     (void)env; (void)clazz;
     AndroidEngineBox *box = (AndroidEngineBox *)(uintptr_t)handle;
@@ -84,7 +86,20 @@ Java_dev_taktlicht_dream_TaktlichtNative_nativeConfigure(
     taktlicht_engine_set_vu_bands(eng, (uint32_t)(vuBands > 0 ? vuBands : 24));
     taktlicht_engine_set_demo_mode(eng, demoMode == JNI_TRUE);
     taktlicht_engine_set_auto_cycle_minutes(eng, (uint32_t)(autoCycleMinutes > 0 ? autoCycleMinutes : 0));
+    taktlicht_engine_set_auto_cycle_track_change(eng, autoCycleTrackChange == JNI_TRUE);
     taktlicht_engine_set_cycle_mask(eng, (uint32_t)cycleMask);
+    taktlicht_engine_set_cycle_palettes(eng, cyclePalettes == JNI_TRUE);
+    taktlicht_engine_set_palette_cycle_mask(eng, (uint32_t)paletteCycleMask);
+}
+
+JNIEXPORT void JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeSetDemoMode(
+    JNIEnv *env, jclass clazz, jlong handle, jboolean demoMode
+) {
+    (void)env; (void)clazz;
+    AndroidEngineBox *box = (AndroidEngineBox *)(uintptr_t)handle;
+    if (!box) return;
+    taktlicht_engine_set_demo_mode(box->engine, demoMode == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL
@@ -201,4 +216,10 @@ JNIEXPORT jint JNICALL
 Java_dev_taktlicht_dream_TaktlichtNative_nativeAudioOnlyMask(JNIEnv *env, jclass clazz) {
     (void)env; (void)clazz;
     return (jint)taktlicht_visualizer_audio_only_mask();
+}
+
+JNIEXPORT jint JNICALL
+Java_dev_taktlicht_dream_TaktlichtNative_nativeAllPalettesMask(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    return (jint)taktlicht_palette_all_mask();
 }

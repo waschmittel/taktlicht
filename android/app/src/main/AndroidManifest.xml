@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-feature android:name="android.hardware.vulkan.level" android:required="false" />
 
     <application
         android:label="Taktlicht"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
 
@@ -27,6 +31,12 @@
             android:exported="true"
             android:label="Taktlicht Configuration"
             android:theme="@android:style/Theme.DeviceDefault" />
+
+        <!-- Foreground service for Android 10+ AudioPlaybackCapture (MediaProjection) -->
+        <service
+            android:name=".TaktlichtAudioCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- Android Daydream Screen Saver -->
         <service

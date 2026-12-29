@@ -73,6 +73,14 @@ Taktlicht is a 4-crate Cargo workspace (see `docs/architecture.md` for the full 
    - Keep `taktlicht-dsp`'s FFT scratch buffers and ring buffers pre-allocated on `Analyzer`.
 8. **Non-Blocking Audio Capture:**
    - Never block the render loop on audio I/O or subprocess reads. Audio backends run on a background thread pushing stereo `f32` samples into a `Mutex<VecDeque<f32>>` / ring buffer drained once per frame by `Analyzer::push_interleaved`.
+9. **Cross-Platform Feature Parity (Desktop / macOS `.appex` / Android):**
+   - Never add a user-facing setting, auto-cycle mode, palette/visualizer cycling rule, display option, or `taktlicht-ffi` setter to only one platform shell.
+   - Whenever a feature is added or changed in `crates/taktlicht-desktop` or `crates/taktlicht-ffi`, update **all** platform shells in the same change:
+     1. Desktop (`crates/taktlicht-desktop/src/config.rs`, `overlay.rs`, `main.rs`)
+     2. C-ABI FFI (`crates/taktlicht-ffi/src/lib.rs`, `crates/taktlicht-ffi/include/taktlicht.h`)
+     3. macOS `.appex` (`macos/saver/ConfigSheet.swift`, `macos/saver/TaktlichtSaverView.swift`)
+     4. Android (`android/app/src/main/cpp/taktlicht_jni.c`, `TaktlichtNative.kt`, `TaktlichtPrefs.kt`, `TaktlichtSurfaceController.kt`, `TaktlichtSettingsActivity.kt`)
+   - In native render loops (`TaktlichtSaverView.swift`, `TaktlichtSurfaceController.kt`), never call full configuration setters (`set_visualizer` / `set_palette` / `nativeConfigure`) on every frame — doing so immediately overwrites FFI auto-cycle transitions. Only update `demoMode` per frame and apply full configuration on surface creation or settings change.
 
 ## Module Layout Rule
 
@@ -99,6 +107,14 @@ Read `docs/visual-design.md` first — it defines the aesthetic guardrails (OLED
 1. Confirm the emulation runs in **O(1) fullscreen GPU passes** with zero per-primitive blur and preserves true `#000000` in unlit areas.
 2. Add a variant to `DisplayMode` in `crates/taktlicht-render/src/lib.rs`, wire its shader mode constant into `shaders/post.wgsl` and `gpu.rs`.
 3. Add an ADR under `docs/adr/` if it introduces new render targets or temporal state.
+
+### Adding or Changing a Setting or FFI Option
+1. Update `AppConfig` and the `egui` Configuration Dialog in `crates/taktlicht-desktop`.
+2. Expose the corresponding `taktlicht_engine_set_*` (and any catalog helper) in `crates/taktlicht-ffi/src/lib.rs` and `crates/taktlicht-ffi/include/taktlicht.h`.
+3. Wire it in **both** native shells in the same PR/commit:
+   - macOS `.appex`: `macos/saver/ConfigSheet.swift` + `macos/saver/TaktlichtSaverView.swift`.
+   - Android: `android/app/src/main/cpp/taktlicht_jni.c`, `TaktlichtNative.kt`, `TaktlichtPrefs.kt`, `TaktlichtSurfaceController.kt`, and `TaktlichtSettingsActivity.kt`.
+4. Verify every `taktlicht_engine_set_*` in `crates/taktlicht-ffi/include/taktlicht.h` has a caller in both `macos/saver/` and `android/app/src/main/cpp/taktlicht_jni.c`.
 
 ### Adding a New Platform Audio Backend or Screensaver Shell
 1. Check `docs/screensaver-notes.md` for platform-specific gotchas (macOS `arm64e`, `legacyScreenSaver` view leaks & TCC sandbox, Windows `.scr` flags, Android `DreamService`).

@@ -34,16 +34,17 @@ Open `android/` directly in **Android Studio** (it includes `settings.gradle.kts
 
 ## 3. Using Taktlicht on Android
 
-1. **Standalone App:** Open **Taktlicht** from your app drawer. On first launch, allow the microphone/audio-visualizer permission (`RECORD_AUDIO`) so `android.media.audiofx.Visualizer(0)` can visualize system audio playback (falls back to Taktlicht's built-in Demo Groove when silent or denied).
+1. **Standalone App:** Open **Taktlicht** from your app drawer. On first launch, allow `RECORD_AUDIO` and (on Android 10+) tap **Start** on the system audio-capture prompt to visualize live device playback (Spotify, YouTube Music, Bluetooth, etc.) via `AudioPlaybackCapture`.
    - **Swipe left / right:** Next / previous visualizer (all 25)
    - **Single tap:** Next color scheme (all 9)
    - **Double tap:** Cycle display emulation (`OLED Pure` → `CRT` → `CRT + Phosphor` → `VFD`)
-   - **Long press:** Open the full **Configuration Dialog** (`TaktlichtSettingsActivity`: visualizer, palette, display mode, audio source, demo groove, `#00` VU bands, auto-cycle minutes, and visualizer cycle checklist)
+   - **Long press:** Open the full **Configuration Dialog** (`TaktlichtSettingsActivity`: visualizer, palette, display mode, audio source — Device Audio / Microphone / Demo, demo-fallback-on-silence toggle, demo groove, `#00` VU bands, auto-cycle Off / Every N minutes / On Track Change via detected silence gap, color-scheme cycling with palette checklist, and visualizer cycle checklist)
 2. **Screen Saver (`DreamService`):** Go to **Settings → Display → Screen saver** and select **Taktlicht** (tap the settings gear to open the same Configuration screen). It automatically uses your saved settings and live audio permission.
 
 ## Architecture
 
-- `TaktlichtSurfaceController.kt` — Shared `SurfaceView` + `Choreographer` + `Visualizer(0)` lifecycle used by both `TaktlichtActivity` and `TaktlichtDreamService`.
+- `TaktlichtAudioCaptureService.kt` — Android 10+ `mediaProjection` foreground service capturing 48 kHz stereo PCM via `AudioPlaybackCaptureConfiguration`.
+- `TaktlichtSurfaceController.kt` — Shared `SurfaceView` + `Choreographer` + thread-safe PCM queue (`AudioPlaybackCapture`, `AudioRecord` microphone, and `Visualizer(0)` fallback) used by both `TaktlichtActivity` and `TaktlichtDreamService`.
 - `TaktlichtActivity.kt` — Standalone pure-black immersive fullscreen app (`MAIN` / `LAUNCHER`) with touch gesture controls and `RECORD_AUDIO` permission request.
 - `TaktlichtSettingsActivity.kt` — Shared Configuration screen (`android:settingsActivity` for `DreamService`, and opened via long-press in standalone mode) exposing all options, minute-based auto-cycle, and visualizer cycle selection.
 - `TaktlichtDreamService.kt` — Android `DreamService` Screen Saver.

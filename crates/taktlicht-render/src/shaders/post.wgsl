@@ -10,6 +10,10 @@ struct PostUniforms {
     target_is_srgb: u32,
     trail_decay: f32,   // e.g. 0.72 per 30Hz step
     stamp_scene: f32,   // 1.0 on decay tick, 0.0 otherwise
+    scan_pitch: f32,    // physical px per CRT scanline
+    mesh_pitch: f32,    // physical px per VFD anode diamond mesh cell
+    _pad0: f32,
+    _pad1: f32,
 };
 
 @group(0) @binding(0)
@@ -70,9 +74,6 @@ fn fs_trail_update(in: VsOut) -> @location(0) vec4<f32> {
 fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     let scene = textureSample(scene_tex, samp, in.uv).rgb;
     let bloom = textureSample(bloom_tex, samp, in.uv).rgb;
-    let w_px = max(u.viewport.x, 1.0);
-    let h_px = max(u.viewport.y, 1.0);
-    let min_dim = min(w_px, h_px);
     var rgb = scene;
 
     if u.mode == 1u || u.mode == 2u {
@@ -82,8 +83,8 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
             rgb = max(scene, trail * 0.68);
         }
 
-        // Organic Gaussian-like scanlines with brightness-dependent beam bloom (~300 lines/height)
-        let scan_pitch = clamp(h_px / 300.0, 3.0, 10.0);
+        // Organic Gaussian-like scanlines with brightness-dependent beam bloom
+        let scan_pitch = max(u.scan_pitch, 3.0);
         let scan_wave = 0.5 + 0.5 * cos(fract(in.pos.y / scan_pitch) * 6.2831853);
         let luma = clamp(dot(rgb, vec3<f32>(0.299, 0.587, 0.114)), 0.0, 1.0);
         let beam_shape = pow(max(scan_wave, 0.0001), mix(1.35, 0.55, luma));
@@ -109,7 +110,7 @@ fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
         rgb = rgb * vig;
     } else if u.mode == 3u {
         // VFD: crisp 45-degree diamond anode control mesh + highlight-safe luminous phosphor bloom
-        let mesh_pitch = clamp(min_dim / 170.0, 5.0, 14.0);
+        let mesh_pitch = max(u.mesh_pitch, 5.0);
         let u_m = (in.pos.x + in.pos.y) / mesh_pitch;
         let v_m = (in.pos.x - in.pos.y) / mesh_pitch;
         let wx = pow(0.5 + 0.5 * cos(u_m * 6.2831853), 2.5);

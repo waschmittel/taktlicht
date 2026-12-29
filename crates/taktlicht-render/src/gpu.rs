@@ -28,6 +28,40 @@ struct PostUniforms {
     target_is_srgb: u32,
     trail_decay: f32,
     stamp_scene: f32,
+    scan_pitch: f32,
+    mesh_pitch: f32,
+    _pad0: f32,
+    _pad1: f32,
+}
+
+/// Computes physical-pixel pitches for CRT scanlines and VFD diamond anode mesh from the
+/// display's logical size and DPI scale factor (`phys / logical`).
+///
+/// Working in logical dp/pt naturally compensates for both high-DPI mobile panels (400–500 PPI)
+/// and closer handheld viewing distances, while preserving the desktop/laptop look on 1× and 2×
+/// monitors (e.g. MacBook Pro 14").
+pub(crate) fn compute_display_pitches(
+    phys_w: u32,
+    phys_h: u32,
+    logical_w: f32,
+    logical_h: f32,
+) -> (f32, f32) {
+    let pw = phys_w.max(1) as f32;
+    let ph = phys_h.max(1) as f32;
+    let lw = logical_w.max(1.0);
+    let lh = logical_h.max(1.0);
+    let scale = (pw / lw).clamp(0.5, 6.0);
+    let logical_min = lw.min(lh);
+
+    // Logical dp/pt pitch: scales gently with display size, with a handheld floor so small
+    // high-DPI phones stay crisp and legible in both portrait and landscape orientations.
+    let scan_logical = (logical_min / 280.0).clamp(2.8, 5.0);
+    let mesh_logical = (logical_min / 155.0).clamp(4.8, 7.5);
+
+    let scan_pitch = (scan_logical * scale).clamp(3.0, 14.0);
+    let mesh_pitch = (mesh_logical * scale).clamp(5.0, 22.0);
+    let _ = ph;
+    (scan_pitch, mesh_pitch)
 }
 
 struct OffscreenTargets {
@@ -431,6 +465,8 @@ impl GpuRenderer {
             }
         }
 
+        let (scan_pitch, mesh_pitch) =
+            compute_display_pitches(phys_w, phys_h, logical_w, logical_h);
         let post_u = PostUniforms {
             viewport: [phys_w.max(1) as f32, phys_h.max(1) as f32],
             inv_src_size: [1.0 / phys_w.max(1) as f32, 1.0 / phys_h.max(1) as f32],
@@ -438,6 +474,10 @@ impl GpuRenderer {
             target_is_srgb: u32::from(self.surface_is_srgb),
             trail_decay: 0.84,
             stamp_scene: 1.0,
+            scan_pitch,
+            mesh_pitch,
+            _pad0: 0.0,
+            _pad1: 0.0,
         };
         queue.write_buffer(&self.post_uniform_buf, 0, bytemuck::bytes_of(&post_u));
 
@@ -1015,5 +1055,35 @@ mod tests {
             }
             let _ = std::fs::write(path, ppm);
         }
+    }
+
+    #[test]
+    fn display_pitches_preserve_laptop_look_and_stay_legible_on_mobile() {
+        // MacBook Pro 14" (3024x1964 @ 2x -> 1512x982 logical)
+        let (mbp_scan, mbp_mesh) = compute_display_pitches(3024, 1964, 1512.0, 982.0);
+        assert!(
+            (6.0..=8.0).contains(&mbp_scan),
+            "MBP 14 CRT scanline pitch should stay ~7 px, got {mbp_scan}"
+        );
+        assert!(
+            (11.0..=14.0).contains(&mbp_mesh),
+            "MBP 14 VFD mesh pitch should stay ~12.7 px, got {mbp_mesh}"
+        );
+
+        // Pixel 9 Pro portrait & landscape (960x2142 @ 2.25x -> 426.7x952 logical)
+        let (mob_p_scan, mob_p_mesh) = compute_display_pitches(960, 2142, 426.7, 952.0);
+        let (mob_l_scan, mob_l_mesh) = compute_display_pitches(2142, 960, 952.0, 426.7);
+        assert!(
+            mob_p_scan >= 6.0 && mob_l_scan >= 6.0,
+            "mobile CRT scanlines must stay legible in both orientations: portrait={mob_p_scan}, landscape={mob_l_scan}"
+        );
+        assert!(
+            mob_p_mesh >= 10.0 && mob_l_mesh >= 10.0,
+            "mobile VFD mesh must stay legible in both orientations: portrait={mob_p_mesh}, landscape={mob_l_mesh}"
+        );
+        assert!(
+            (mob_p_scan - mob_l_scan).abs() < 0.05 && (mob_p_mesh - mob_l_mesh).abs() < 0.05,
+            "portrait and landscape pitches should match on the same phone"
+        );
     }
 }

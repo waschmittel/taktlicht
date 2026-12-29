@@ -31,8 +31,14 @@ object TaktlichtNative {
         vuBands: Int,
         demoMode: Boolean,
         autoCycleMinutes: Int,
+        autoCycleTrackChange: Boolean,
         cycleMask: Int,
+        cyclePalettes: Boolean,
+        paletteCycleMask: Int,
     )
+
+    @JvmStatic
+    external fun nativeSetDemoMode(handle: Long, demoMode: Boolean)
 
     @JvmStatic
     external fun nativePushPcm(handle: Long, samples: FloatArray, channels: Int, sampleRate: Int)
@@ -81,4 +87,7 @@ object TaktlichtNative {
 
     @JvmStatic
     external fun nativeAudioOnlyMask(): Int
+
+    @JvmStatic
+    external fun nativeAllPalettesMask(): Int
 }
