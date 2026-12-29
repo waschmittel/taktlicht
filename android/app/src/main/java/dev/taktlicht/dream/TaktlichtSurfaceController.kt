@@ -3,10 +3,15 @@ package dev.taktlicht.dream
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.Visualizer
+import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.SurfaceHolder
@@ -14,6 +19,8 @@ import android.view.SurfaceView
 import java.util.ArrayDeque
 import java.util.Calendar
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.sqrt
 
 /**
  * Shared SurfaceView + Choreographer + live audio host for both the standalone
@@ -34,7 +41,8 @@ class TaktlichtSurfaceController(
     companion object {
         private const val TAG = "TaktlichtSurface"
         private const val MIC_SAMPLE_RATE = 48_000
-        private const val MAX_QUEUED_CHUNKS = 16
+        private const val MAX_QUEUED_CHUNKS = 4
+        private const val MAX_CHUNK_AGE_MS = 60L
         private const val LIVE_PEAK_THRESHOLD = 0.002f
     }
 
@@ -42,10 +50,16 @@ class TaktlichtSurfaceController(
         val samples: FloatArray,
         val channels: Int,
         val sampleRate: Int,
+        val timestampMs: Long,
     )
 
     private var engineHandle: Long = 0L
     private var visualizer: Visualizer? = null
+    private var visualizerSampleRate: Int = 48_000
+    private var visualizerWaveBytes: ByteArray = ByteArray(1024)
+    private var visualizerWaveFloats: FloatArray = FloatArray(1024)
+    private val visualizerPeakRms = Visualizer.MeasurementPeakRms()
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var micRecord: AudioRecord? = null
     @Volatile
     private var micRunning: Boolean = false
@@ -139,7 +153,9 @@ class TaktlichtSurfaceController(
         if (!running) return
         val handle = engineHandle
         if (handle != 0L) {
+            val nowMs = System.currentTimeMillis()
             drainPcmQueue(handle)
+            pollVisualizerFallback(handle, nowMs)
             if (nowPlayingDirty) {
                 nowPlayingDirty = false
                 val np = latestNowPlaying
@@ -162,7 +178,6 @@ class TaktlichtSurfaceController(
                 .coerceAtMost(0.05f)
             lastFrameNanos = frameTimeNanos
 
-            val nowMs = System.currentTimeMillis()
             val demoActive = shouldUseDemo(nowMs)
             if (lastDemoModeSent != demoActive) {
                 TaktlichtNative.nativeSetDemoMode(handle, demoActive)
@@ -185,19 +200,23 @@ class TaktlichtSurfaceController(
         if (peak > LIVE_PEAK_THRESHOLD) {
             lastLiveAudioMs = System.currentTimeMillis()
         }
+        val ts = SystemClock.elapsedRealtime()
         synchronized(pcmLock) {
             while (pcmQueue.size >= MAX_QUEUED_CHUNKS) {
                 pcmQueue.removeFirst()
             }
-            pcmQueue.addLast(PcmChunk(samples, channels, sampleRate))
+            pcmQueue.addLast(PcmChunk(samples, channels, sampleRate, ts))
         }
     }
 
     private fun drainPcmQueue(handle: Long) {
+        val nowMono = SystemClock.elapsedRealtime()
         while (true) {
             val chunk = synchronized(pcmLock) {
                 if (pcmQueue.isEmpty()) null else pcmQueue.removeFirst()
             } ?: break
+            // Never feed stale buffered PCM older than MAX_CHUNK_AGE_MS so lag can never accumulate.
+            if (nowMono - chunk.timestampMs > MAX_CHUNK_AGE_MS) continue
             TaktlichtNative.nativePushPcm(handle, chunk.samples, chunk.channels, chunk.sampleRate)
         }
     }
@@ -281,54 +300,105 @@ class TaktlichtSurfaceController(
             return
         }
         try {
+            val size = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
             val v = Visualizer(0).apply {
-                captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
-                setDataCaptureListener(
-                    object : Visualizer.OnDataCaptureListener {
-                        override fun onWaveFormDataCapture(
-                            visualizer: Visualizer?,
-                            waveform: ByteArray?,
-                            samplingRate: Int,
-                        ) {
-                            // Prefer true stereo AudioPlaybackCapture when it is actively receiving
-                            // audio; fall back to Visualizer(0) when playback capture is silent
-                            // (e.g. apps like Spotify that opt out of AudioPlaybackCapture).
-                            if (TaktlichtAudioCaptureService.isCapturing &&
-                                (System.currentTimeMillis() - lastPlaybackCaptureAudioMs) < 500L
-                            ) {
-                                return
-                            }
-                            val bytes = waveform ?: return
-                            if (bytes.isEmpty()) return
-                            // Android Visualizer waveform is unsigned 8-bit PCM centered at 128.
-                            val floats = FloatArray(bytes.size)
-                            var peak = 0.0f
-                            for (i in bytes.indices) {
-                                val s = ((bytes[i].toInt() and 0xFF) - 128) / 128.0f
-                                floats[i] = s
-                                val a = abs(s)
-                                if (a > peak) peak = a
-                            }
-                            enqueuePcm(floats, 1, samplingRate / 1000, peak)
-                        }
-
-                        override fun onFftDataCapture(
-                            visualizer: Visualizer?,
-                            fft: ByteArray?,
-                            samplingRate: Int,
-                        ) {
-                            // Waveform feeds Taktlicht's own 64-band Hann FFT & tempo tracker directly.
-                        }
-                    },
-                    Visualizer.getMaxCaptureRate(),
-                    true,
-                    false,
-                )
+                captureSize = size
+                // Capture full 8-bit waveform resolution even at low phone speaker volume,
+                // then rescale using true float32 MEASUREMENT_MODE_PEAK_RMS compensated for
+                // stream volume so quiet passages stay genuinely calm without quantizing to zero.
+                scalingMode = Visualizer.SCALING_MODE_NORMALIZED
+                measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
                 enabled = true
+            }
+            visualizerSampleRate = (v.samplingRate / 1000).coerceIn(8_000, 192_000)
+            if (visualizerWaveBytes.size != size) {
+                visualizerWaveBytes = ByteArray(size)
+                visualizerWaveFloats = FloatArray(size)
             }
             visualizer = v
         } catch (_: Throwable) {
             // Gracefully falls back to AudioPlaybackCapture or Demo Groove when session 0 is unavailable.
+        }
+    }
+
+    private fun currentMediaVolumeDb(): Float {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return 0f
+        val vol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (vol <= 0) return -96f
+        val deviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            audioManager.getAudioDevicesForAttributes(attrs).firstOrNull()?.type
+                ?: AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        } else {
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        }
+        return try {
+            val db = audioManager.getStreamVolumeDb(AudioManager.STREAM_MUSIC, vol, deviceType)
+            if (db.isFinite()) db.coerceIn(-80f, 0f) else 0f
+        } catch (_: Throwable) {
+            0f
+        }
+    }
+
+    /**
+     * Polls `Visualizer.getWaveForm()` + `getMeasurementPeakRms()` directly on the render frame
+     * (zero Main-Looper Handler queue buildup, zero per-frame allocations) when
+     * `AudioPlaybackCapture` is inactive or silent.
+     */
+    private fun pollVisualizerFallback(handle: Long, nowMs: Long) {
+        val v = visualizer ?: return
+        if (config.audioSource != TaktlichtPrefs.AUDIO_DEVICE) return
+        if (TaktlichtAudioCaptureService.isCapturing &&
+            (nowMs - lastPlaybackCaptureAudioMs) < 500L
+        ) {
+            return
+        }
+        try {
+            if (v.getWaveForm(visualizerWaveBytes) != Visualizer.SUCCESS) return
+            val bytes = visualizerWaveBytes
+            val floats = visualizerWaveFloats
+            var sumSq = 0.0f
+            var rawPeak = 0.0f
+            for (i in bytes.indices) {
+                val s = ((bytes[i].toInt() and 0xFF) - 128) / 128.0f
+                floats[i] = s
+                sumSq += s * s
+                val a = abs(s)
+                if (a > rawPeak) rawPeak = a
+            }
+            if (rawPeak < 1e-4f) return
+
+            // Restore true pre-volume dynamics from MeasurementPeakRms (mB = 0.01 dB) so quiet
+            // passages stay calm while low phone speaker volume never crushes the signal.
+            var gain = 1.0f
+            if (v.getMeasurementPeakRms(visualizerPeakRms) == Visualizer.SUCCESS) {
+                val rmsMb = visualizerPeakRms.mRms
+                if (rmsMb <= -9500) {
+                    return
+                }
+                val measuredDb = rmsMb / 100.0f
+                val volDb = currentMediaVolumeDb()
+                val preVolDb = (measuredDb - volDb).coerceIn(-72.0f, 0.0f)
+                val targetRms = 10.0.pow((preVolDb / 20.0).toDouble()).toFloat()
+                val normRms = sqrt(sumSq / floats.size).coerceAtLeast(1e-4f)
+                gain = (targetRms / normRms).coerceIn(0.0f, 2.0f)
+            }
+
+            var scaledPeak = 0.0f
+            for (i in floats.indices) {
+                val s = (floats[i] * gain).coerceIn(-1.0f, 1.0f)
+                floats[i] = s
+                val a = abs(s)
+                if (a > scaledPeak) scaledPeak = a
+            }
+            if (scaledPeak > LIVE_PEAK_THRESHOLD) {
+                lastLiveAudioMs = nowMs
+            }
+            TaktlichtNative.nativePushPcm(handle, floats, 1, visualizerSampleRate)
+        } catch (_: Throwable) {
         }
     }
 
@@ -371,7 +441,7 @@ class TaktlichtSurfaceController(
                 val rec = AudioRecord.Builder()
                     .setAudioSource(src)
                     .setAudioFormat(audioFormat)
-                    .setBufferSizeInBytes(minBuf * 2)
+                    .setBufferSizeInBytes(minBuf)
                     .build()
                 if (rec.state == AudioRecord.STATE_INITIALIZED) {
                     created = rec

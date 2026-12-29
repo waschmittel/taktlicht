@@ -61,7 +61,7 @@ impl StereoFft {
             buf_r: vec![Complex::new(0.0, 0.0); FFT_SIZE],
             scratch: vec![Complex::new(0.0, 0.0); scratch_len],
             prev_onset_bands: [0.0; ONSET_BANDS],
-            wave_agc: 0.15,
+            wave_agc: 0.25,
             sample_rate: 0,
             band_ranges: [(0, 1); N_BINS],
             band_gains: [1.0; N_BINS],
@@ -249,14 +249,17 @@ impl StereoFft {
                 local_peak = v;
             }
         }
-        // Slow wave AGC so loud tracks never clip flat against the top/bottom walls
-        let agc_rate = if local_peak > self.wave_agc {
-            0.30
-        } else {
-            0.025
-        };
-        self.wave_agc += (local_peak - self.wave_agc) * agc_rate;
-        let wave_scale = 0.84 / self.wave_agc.max(0.08);
+        // Slow ProMotion-independent wave AGC with a musical floor so loud tracks never clip
+        // flat against the walls, while long quiet passages stay genuinely calm and small.
+        let wave_atk = 1.0 - (-14.0 * dt.clamp(0.001, 0.05)).exp();
+        let wave_rel = 1.0 - (-0.06 * dt.clamp(0.001, 0.05)).exp();
+        self.wave_agc += (local_peak - self.wave_agc)
+            * if local_peak > self.wave_agc {
+                wave_atk
+            } else {
+                wave_rel
+            };
+        let wave_scale = 0.84 / self.wave_agc.max(0.22);
         for (i, slot) in out_wave.iter_mut().enumerate() {
             let s = smooth[trigger + i * WAVE_STRIDE] * wave_scale;
             *slot = s.clamp(-0.96, 0.96);
@@ -285,11 +288,12 @@ impl StereoFft {
     }
 }
 
-/// Maps linear FFT magnitude onto `[0.0, 1.0]` over a ~56 dB musical window (`-58 dB .. -2 dB`).
+/// Maps linear FFT magnitude onto `[0.0, 1.0]` over a ~50 dB musical window (`-52 dB .. -2 dB`)
+/// with a mild perceptual curve so quiet passages stay calm while loud peaks remain punchy.
 fn mag_to_normalized(mag: f32) -> f32 {
     if mag <= 1e-6 {
         return 0.0;
     }
     let db = 20.0 * mag.log10();
-    ((db + 58.0) / 56.0).clamp(0.0, 1.0)
+    ((db + 52.0) / 50.0).clamp(0.0, 1.0).powf(1.35)
 }

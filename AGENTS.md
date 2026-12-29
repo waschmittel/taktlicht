@@ -71,8 +71,9 @@ Taktlicht is a 4-crate Cargo workspace (see `docs/architecture.md` for the full 
 7. **Zero Per-Frame Heap Allocations on the Render Hot Path:**
    - Reuse `DrawList`'s internal `Vec<PrimitiveInstance>` via `clear()` each frame.
    - Keep `taktlicht-dsp`'s FFT scratch buffers and ring buffers pre-allocated on `Analyzer`.
-8. **Non-Blocking Audio Capture:**
-   - Never block the render loop on audio I/O or subprocess reads. Audio backends run on a background thread pushing stereo `f32` samples into a `Mutex<VecDeque<f32>>` / ring buffer drained once per frame by `Analyzer::push_interleaved`.
+8. **Non-Blocking Low-Latency Audio Capture:**
+   - Never block the render loop on audio I/O or subprocess reads. Audio backends run on a background thread pushing stereo `f32` samples into a bounded queue/ring buffer drained once per frame by `Analyzer::push_interleaved` (dropping stale chunks >60 ms so lag never accumulates; `Analyzer::step_live` clears stale ring samples after 150 ms without PCM).
+   - Keep DSP AGC release slow (`~22 s`) with musical reference floors (`agc_vu >= 0.22`) so long quiet passages stay genuinely calm rather than inflating to 100%, and on Android `Visualizer(0)` pair `SCALING_MODE_NORMALIZED` with `MEASUREMENT_MODE_PEAK_RMS` minus `AudioManager.getStreamVolumeDb` instead of raw `SCALING_MODE_AS_PLAYED` (which quantizes to zero at low speaker volume).
 9. **Cross-Platform Feature Parity (Desktop / macOS `.appex` / Android):**
    - Never add a user-facing setting, auto-cycle mode, palette/visualizer cycling rule, display option, or `taktlicht-ffi` setter to only one platform shell.
    - Whenever a feature is added or changed in `crates/taktlicht-desktop` or `crates/taktlicht-ffi`, update **all** platform shells in the same change:

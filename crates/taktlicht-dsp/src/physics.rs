@@ -99,13 +99,13 @@ impl PhysicsState {
             bass: 0.0,
             mid: 0.0,
             treble: 0.0,
-            agc_vu: 0.18,
+            agc_vu: 0.25,
             floor_vu: 0.0,
-            agc_bass: 0.08,
+            agc_bass: 0.11,
             floor_bass: 0.0,
-            agc_mid: 0.04,
+            agc_mid: 0.055,
             floor_mid: 0.0,
-            agc_treble: 0.02,
+            agc_treble: 0.028,
             floor_treble: 0.0,
             dyn_bass: 0.0,
             dyn_mid: 0.0,
@@ -208,7 +208,9 @@ impl PhysicsState {
         // Dynamic auto-leveled VU & 3-band scroll levels
         if let Some(m) = live {
             let agc_atk = 1.0 - (-12.0 * dt).exp();
-            let agc_rel = 1.0 - (-0.42 * dt).exp();
+            // Slow ~22s AGC release + musical reference floors ensure loud choruses never peg
+            // while long quiet passages (intros, verses, acoustic breakdowns) stay genuinely calm.
+            let agc_rel = 1.0 - (-0.045 * dt).exp();
             let vu_atk = 1.0 - (-40.0 * dt).exp();
             let vu_rel = 1.0 - (-13.5 * dt).exp();
 
@@ -219,7 +221,7 @@ impl PhysicsState {
                 } else {
                     agc_rel
                 };
-            let vu_ref = self.agc_vu.max(0.05);
+            let vu_ref = self.agc_vu.max(0.22);
             let norm_l = (m.rms_l / vu_ref).clamp(0.0, 1.0);
             let norm_r = (m.rms_r / vu_ref).clamp(0.0, 1.0);
             let norm_mono = 0.5 * (norm_l + norm_r);
@@ -275,9 +277,9 @@ impl PhysicsState {
                     agc_rel
                 };
 
-            let nb = (m.lin_bass / self.agc_bass.max(0.025)).clamp(0.0, 1.0);
-            let nm = (m.lin_mid / self.agc_mid.max(0.012)).clamp(0.0, 1.0);
-            let nt = (m.lin_treble / self.agc_treble.max(0.006)).clamp(0.0, 1.0);
+            let nb = (m.lin_bass / self.agc_bass.max(0.10)).clamp(0.0, 1.0);
+            let nm = (m.lin_mid / self.agc_mid.max(0.05)).clamp(0.0, 1.0);
+            let nt = (m.lin_treble / self.agc_treble.max(0.025)).clamp(0.0, 1.0);
 
             self.floor_bass +=
                 (nb - self.floor_bass) * if nb > self.floor_bass { fl_up } else { fl_dn };

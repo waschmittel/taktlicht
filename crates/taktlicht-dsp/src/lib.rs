@@ -161,6 +161,7 @@ pub struct Analyzer {
     raw_r: [f32; N_BINS],
     wave_l: [f32; N_WAVE],
     synth_time: f32,
+    time_since_pcm: f32,
 }
 
 impl Analyzer {
@@ -175,6 +176,7 @@ impl Analyzer {
             raw_r: [0.0; N_BINS],
             wave_l: [0.0; N_WAVE],
             synth_time: 0.0,
+            time_since_pcm: 1.0,
         }
     }
 
@@ -183,6 +185,7 @@ impl Analyzer {
         if samples.is_empty() || channels == 0 {
             return;
         }
+        self.time_since_pcm = 0.0;
         self.fft.configure_sample_rate(sample_rate);
         for frame in samples.chunks_exact(channels) {
             let l = frame[0];
@@ -195,8 +198,16 @@ impl Analyzer {
 
     /// Advances live-audio FFT analysis & physics by `dt` seconds.
     pub fn step_live(&mut self, dt: f32, now_epoch_secs: f64) -> AnalysisFrame {
+        let clamped_dt = dt.clamp(0.0, 0.05);
+        self.time_since_pcm = (self.time_since_pcm + clamped_dt).min(5.0);
+        if self.time_since_pcm > 0.15 {
+            // Clear stale ring samples when the OS audio source pauses or stops delivering
+            // callbacks so the visualizer never freezes on the last 42 ms of a song.
+            self.ring_l.fill(0.0);
+            self.ring_r.fill(0.0);
+        }
         let live = self.fft.analyze(
-            dt,
+            clamped_dt,
             &self.ring_l,
             &self.ring_r,
             self.write_idx,
@@ -522,6 +533,78 @@ mod tests {
         assert_eq!(
             frame.beat_count, 0,
             "steady beatless drone must not produce phantom beats"
+        );
+    }
+
+    #[test]
+    fn quiet_passage_stays_low_amplitude_after_loud_chorus() {
+        let sr = 48_000_u32;
+        let dt = 1.0 / 60.0;
+        let samples_per_frame = (sr as f32 * dt).round() as usize;
+        let mut analyzer = Analyzer::new(sr, 1_700_000_040.0);
+        let mut sample_idx = 0usize;
+        let mut push_segment = |seconds: f32, gain: f32| -> AnalysisFrame {
+            let frames = (seconds * 60.0).round() as usize;
+            let mut last = AnalysisFrame::silent();
+            for f in 0..frames {
+                let mut pcm = Vec::with_capacity(samples_per_frame * 2);
+                for _ in 0..samples_per_frame {
+                    let t = sample_idx as f32 / sr as f32;
+                    let s = ((2.0 * PI * 110.0 * t).sin() * 0.55
+                        + (2.0 * PI * 440.0 * t).sin() * 0.35
+                        + (2.0 * PI * 2400.0 * t).sin() * 0.20)
+                        * gain;
+                    pcm.push(s);
+                    pcm.push(s);
+                    sample_idx += 1;
+                }
+                analyzer.push_interleaved(&pcm, 2, sr);
+                last = analyzer.step_live(dt, 1_700_000_040.0 + f as f64 * dt as f64);
+            }
+            last
+        };
+
+        // 4s loud chorus followed by 10s quiet verse (-18 dB = 0.125x amplitude)
+        let loud_frame = push_segment(4.0, 0.85);
+        let loud_rms = loud_frame.rms;
+        let quiet_frame = push_segment(10.0, 0.10);
+        let quiet_rms = quiet_frame.rms;
+        let quiet_mean_bin = quiet_frame.bins.iter().sum::<f32>() / N_BINS as f32;
+
+        assert!(
+            loud_rms > 0.65,
+            "loud chorus should reach high VU amplitude, got {loud_rms:.2}"
+        );
+        assert!(
+            quiet_rms < 0.35,
+            "10s quiet passage must stay calm rather than AGC-inflating to full scale (got rms={quiet_rms:.2})"
+        );
+        assert!(
+            quiet_mean_bin < 0.35,
+            "quiet passage spectrum bars must stay calm (got mean_bin={quiet_mean_bin:.2})"
+        );
+    }
+
+    #[test]
+    fn stale_ring_clears_to_silence_when_pcm_stops() {
+        let sr = 48_000_u32;
+        let mut analyzer = Analyzer::new(sr, 1_700_000_040.0);
+        let loud: Vec<f32> = (0..FFT_SIZE * 2)
+            .map(|i| (2.0 * PI * 220.0 * (i / 2) as f32 / sr as f32).sin() * 0.8)
+            .collect();
+        analyzer.push_interleaved(&loud, 2, sr);
+        let active = analyzer.step_live(1.0 / 60.0, 1_700_000_040.0);
+        assert!(active.rms > 0.2);
+
+        // Stop pushing PCM for 0.6s -> must decay cleanly to silence instead of freezing
+        let mut frame = active;
+        for i in 0..36 {
+            frame = analyzer.step_live(1.0 / 60.0, 1_700_000_040.0 + (i + 1) as f64 / 60.0);
+        }
+        assert!(
+            frame.rms < 0.02,
+            "visualizer must drop to silence when PCM stops arriving (got rms={:.3})",
+            frame.rms
         );
     }
 }

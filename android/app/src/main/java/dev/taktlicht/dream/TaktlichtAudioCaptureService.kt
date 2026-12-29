@@ -127,7 +127,7 @@ class TaktlichtAudioCaptureService : Service() {
 
             val record = AudioRecord.Builder()
                 .setAudioFormat(audioFormat)
-                .setBufferSizeInBytes(minBuf * 2)
+                .setBufferSizeInBytes(minBuf)
                 .setAudioPlaybackCaptureConfig(captureCfg)
                 .build()
 
