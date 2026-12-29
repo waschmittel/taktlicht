@@ -56,10 +56,16 @@ class TaktlichtSurfaceController(
     private var engineHandle: Long = 0L
     private var visualizer: Visualizer? = null
     private var visualizerSampleRate: Int = 48_000
+    private var visualizerScalingMode: Int = Visualizer.SCALING_MODE_AS_PLAYED
     private var visualizerWaveBytes: ByteArray = ByteArray(1024)
+    private var prevVisualizerWaveBytes: ByteArray = ByteArray(1024)
+    private var hasPrevVisualizerBytes: Boolean = false
     private var visualizerWaveFloats: FloatArray = FloatArray(1024)
+    private var smoothNormRms: Float = 0.35f
     private val visualizerPeakRms = Visualizer.MeasurementPeakRms()
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var cachedOutputDeviceType: Int = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    private var lastDeviceCheckMs: Long = 0L
     private var micRecord: AudioRecord? = null
     @Volatile
     private var micRunning: Boolean = false
@@ -154,8 +160,9 @@ class TaktlichtSurfaceController(
         val handle = engineHandle
         if (handle != 0L) {
             val nowMs = System.currentTimeMillis()
-            drainPcmQueue(handle)
-            pollVisualizerFallback(handle, nowMs)
+            val nowMono = SystemClock.elapsedRealtime()
+            pollVisualizerFallback(nowMs, nowMono)
+            drainPcmQueue(handle, nowMono)
             if (nowPlayingDirty) {
                 nowPlayingDirty = false
                 val np = latestNowPlaying
@@ -209,8 +216,7 @@ class TaktlichtSurfaceController(
         }
     }
 
-    private fun drainPcmQueue(handle: Long) {
-        val nowMono = SystemClock.elapsedRealtime()
+    private fun drainPcmQueue(handle: Long, nowMono: Long) {
         while (true) {
             val chunk = synchronized(pcmLock) {
                 if (pcmQueue.isEmpty()) null else pcmQueue.removeFirst()
@@ -301,31 +307,39 @@ class TaktlichtSurfaceController(
         }
         try {
             val size = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+            val initialVolDb = currentMediaVolumeDb(SystemClock.elapsedRealtime())
+            val mode = if (initialVolDb < -14.0f) {
+                Visualizer.SCALING_MODE_NORMALIZED
+            } else {
+                Visualizer.SCALING_MODE_AS_PLAYED
+            }
             val v = Visualizer(0).apply {
                 captureSize = size
-                // Capture full 8-bit waveform resolution even at low phone speaker volume,
-                // then rescale using true float32 MEASUREMENT_MODE_PEAK_RMS compensated for
-                // stream volume so quiet passages stay genuinely calm without quantizing to zero.
-                scalingMode = Visualizer.SCALING_MODE_NORMALIZED
+                scalingMode = mode
                 measurementMode = Visualizer.MEASUREMENT_MODE_PEAK_RMS
                 enabled = true
             }
+            visualizerScalingMode = mode
+            smoothNormRms = 0.35f
             visualizerSampleRate = (v.samplingRate / 1000).coerceIn(8_000, 192_000)
             if (visualizerWaveBytes.size != size) {
                 visualizerWaveBytes = ByteArray(size)
+                prevVisualizerWaveBytes = ByteArray(size)
                 visualizerWaveFloats = FloatArray(size)
             }
+            hasPrevVisualizerBytes = false
             visualizer = v
         } catch (_: Throwable) {
             // Gracefully falls back to AudioPlaybackCapture or Demo Groove when session 0 is unavailable.
         }
     }
 
-    private fun currentMediaVolumeDb(): Float {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return 0f
-        val vol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        if (vol <= 0) return -96f
-        val deviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private fun currentMediaOutputDeviceType(nowMono: Long): Int {
+        if (nowMono - lastDeviceCheckMs < 500L) {
+            return cachedOutputDeviceType
+        }
+        lastDeviceCheckMs = nowMono
+        val detected = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -333,8 +347,30 @@ class TaktlichtSurfaceController(
             audioManager.getAudioDevicesForAttributes(attrs).firstOrNull()?.type
                 ?: AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         } else {
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            val outs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            outs.firstOrNull { isBluetoothDeviceType(it.type) }?.type
+                ?: AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         }
+        cachedOutputDeviceType = detected
+        return detected
+    }
+
+    private fun isBluetoothDeviceType(type: Int): Boolean {
+        return type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+            type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+            type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+            type == AudioDeviceInfo.TYPE_BLE_BROADCAST ||
+            type == AudioDeviceInfo.TYPE_HEARING_AID
+    }
+
+    private fun currentMediaVolumeDb(nowMono: Long): Float {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return 0f
+        val deviceType = currentMediaOutputDeviceType(nowMono)
+        // Bluetooth A2DP / BLE devices typically use Absolute Volume, keeping AudioFlinger at 0 dB
+        // even when streamVolume is low; subtracting getStreamVolumeDb would clip the waveform.
+        if (isBluetoothDeviceType(deviceType)) return 0f
+        val vol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (vol <= 0) return -96f
         return try {
             val db = audioManager.getStreamVolumeDb(AudioManager.STREAM_MUSIC, vol, deviceType)
             if (db.isFinite()) db.coerceIn(-80f, 0f) else 0f
@@ -345,10 +381,11 @@ class TaktlichtSurfaceController(
 
     /**
      * Polls `Visualizer.getWaveForm()` + `getMeasurementPeakRms()` directly on the render frame
-     * (zero Main-Looper Handler queue buildup, zero per-frame allocations) when
-     * `AudioPlaybackCapture` is inactive or silent.
+     * (zero Main-Looper Handler queue buildup) when `AudioPlaybackCapture` is inactive or silent,
+     * skipping duplicate buffers when the display refresh rate (60–120 Hz) exceeds the mixer block
+     * rate (~25 Hz) so we never inject fake FFT discontinuities.
      */
-    private fun pollVisualizerFallback(handle: Long, nowMs: Long) {
+    private fun pollVisualizerFallback(nowMs: Long, nowMono: Long) {
         val v = visualizer ?: return
         if (config.audioSource != TaktlichtPrefs.AUDIO_DEVICE) return
         if (TaktlichtAudioCaptureService.isCapturing &&
@@ -357,8 +394,28 @@ class TaktlichtSurfaceController(
             return
         }
         try {
+            val volDb = currentMediaVolumeDb(nowMono)
+            val desiredMode = if (volDb < -14.0f) {
+                Visualizer.SCALING_MODE_NORMALIZED
+            } else {
+                Visualizer.SCALING_MODE_AS_PLAYED
+            }
+            if (desiredMode != visualizerScalingMode) {
+                v.enabled = false
+                v.scalingMode = desiredMode
+                v.enabled = true
+                visualizerScalingMode = desiredMode
+                hasPrevVisualizerBytes = false
+            }
+
             if (v.getWaveForm(visualizerWaveBytes) != Visualizer.SUCCESS) return
             val bytes = visualizerWaveBytes
+            if (hasPrevVisualizerBytes && bytes.contentEquals(prevVisualizerWaveBytes)) {
+                return
+            }
+            System.arraycopy(bytes, 0, prevVisualizerWaveBytes, 0, bytes.size)
+            hasPrevVisualizerBytes = true
+
             val floats = visualizerWaveFloats
             var sumSq = 0.0f
             var rawPeak = 0.0f
@@ -371,33 +428,40 @@ class TaktlichtSurfaceController(
             }
             if (rawPeak < 1e-4f) return
 
-            // Restore true pre-volume dynamics from MeasurementPeakRms (mB = 0.01 dB) so quiet
-            // passages stay calm while low phone speaker volume never crushes the signal.
-            var gain = 1.0f
-            if (v.getMeasurementPeakRms(visualizerPeakRms) == Visualizer.SUCCESS) {
+            // In SCALING_MODE_AS_PLAYED (Bluetooth A2DP, wired, and normal speaker volume),
+            // apply only a gentle static volume compensation (if any) so transients and beats pass
+            // through 100% untouched. In SCALING_MODE_NORMALIZED (very low speaker volume < -14 dB),
+            // use a slowly smoothed normRms matching MeasurementPeakRms's ~500 ms window so fast
+            // kick/snare transients are never inverted or erased.
+            var gain = if (desiredMode == Visualizer.SCALING_MODE_AS_PLAYED && volDb < -0.5f) {
+                10.0.pow((-volDb / 20.0).toDouble()).toFloat().coerceIn(1.0f, 5.0f)
+            } else {
+                1.0f
+            }
+            if (desiredMode == Visualizer.SCALING_MODE_NORMALIZED &&
+                v.getMeasurementPeakRms(visualizerPeakRms) == Visualizer.SUCCESS
+            ) {
                 val rmsMb = visualizerPeakRms.mRms
                 if (rmsMb <= -9500) {
                     return
                 }
                 val measuredDb = rmsMb / 100.0f
-                val volDb = currentMediaVolumeDb()
                 val preVolDb = (measuredDb - volDb).coerceIn(-72.0f, 0.0f)
                 val targetRms = 10.0.pow((preVolDb / 20.0).toDouble()).toFloat()
-                val normRms = sqrt(sumSq / floats.size).coerceAtLeast(1e-4f)
-                gain = (targetRms / normRms).coerceIn(0.0f, 2.0f)
+                val instRms = sqrt(sumSq / floats.size).coerceAtLeast(1e-4f)
+                smoothNormRms += (instRms - smoothNormRms) * 0.06f
+                gain = (targetRms / smoothNormRms.coerceAtLeast(0.05f)).coerceIn(0.0f, 2.0f)
             }
 
+            val out = FloatArray(floats.size)
             var scaledPeak = 0.0f
             for (i in floats.indices) {
                 val s = (floats[i] * gain).coerceIn(-1.0f, 1.0f)
-                floats[i] = s
+                out[i] = s
                 val a = abs(s)
                 if (a > scaledPeak) scaledPeak = a
             }
-            if (scaledPeak > LIVE_PEAK_THRESHOLD) {
-                lastLiveAudioMs = nowMs
-            }
-            TaktlichtNative.nativePushPcm(handle, floats, 1, visualizerSampleRate)
+            enqueuePcm(out, 1, visualizerSampleRate, scaledPeak)
         } catch (_: Throwable) {
         }
     }
