@@ -1,0 +1,22 @@
+[package]
+name = "taktlicht-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+taktlicht-dsp = { path = "../taktlicht-dsp" }
+taktlicht-render = { path = "../taktlicht-render" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.131"
+wasm-bindgen-futures = "0.4.81"
+web-sys = { version = "0.3.108", features = ["HtmlCanvasElement"] }
+wgpu = { workspace = true, features = ["webgpu", "webgl"] }
+
+[lints]
+workspace = true

@@ -10,6 +10,7 @@ Taktlicht ships in **two modes on every platform**:
 | **Windows 10/11** | `taktlicht.exe` | `Taktlicht.scr` | Native WASAPI loopback (no extra permissions) |
 | **Linux (Wayland/X11)** | `taktlicht` | `taktlicht --screensaver` via `swayidle` / `hypridle` / `xscreensaver` | PipeWire / PulseAudio monitor source |
 | **Android 8.0+ (API 26+)** | `Taktlicht` launcher app (`TaktlichtActivity`) | Daydream Screen Saver (`TaktlichtDreamService`) | `android.media.audiofx.Visualizer(0)` (`RECORD_AUDIO`) |
+| **Web (Modern Browsers)** | `web/` static app (`taktlicht-web` WASM + WebGPU/WebGL2) | — (supports fullscreen `F`) | Microphone (`getUserMedia`) or System/Tab Audio (`getDisplayMedia`) |
 
 ---
 
@@ -43,6 +44,8 @@ Tagging a release (`git tag v0.1.0 && git push origin v0.1.0`) triggers [`.githu
   - `Taktlicht-linux-standalone-x86_64-<ver>.tar.gz` — Standalone `taktlicht` binary built with `cargo-zigbuild` (`x86_64-unknown-linux-gnu.2.31`; also supports `--screensaver`).
 - **Android (API 26+, `arm64-v8a`/`armeabi-v7a`/`x86_64`):**
   - `Taktlicht-android-<ver>.apk` — Dual-mode APK (standalone fullscreen launcher app + `DreamService` Screen Saver).
+- **Web (GitHub Pages):**
+  - [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) triggers on the same `v*` tag and deploys the landing page + WebAssembly PWA to GitHub Pages.
 
 You can also trigger a dry-run snapshot build (without publishing a GitHub Release) via **Actions → Release → Run workflow** (`workflow_dispatch`).
 
@@ -100,6 +103,19 @@ Install ALSA/PipeWire, windowing, and Vulkan development libraries:
   rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
   cargo install cargo-ndk
   ```
+
+### Web (Browser)
+- **Rust `wasm32-unknown-unknown` target** and **`wasm-bindgen-cli`** matching `Cargo.lock` (`0.2.131`):
+  ```bash
+  rustup target add wasm32-unknown-unknown
+  cargo install wasm-bindgen-cli --version 0.2.131 --locked
+  ```
+- Build & run locally:
+  ```bash
+  ./scripts/build-web.sh          # compiles taktlicht-web -> web/app/pkg/ and stages web/assets/
+  ./scripts/run-web.sh            # serves landing page at http://localhost:8080/ and PWA at /app/
+  ```
+  `http://localhost` (or `https://` when deployed via `.github/workflows/pages.yml` to GitHub Pages) is required by browsers as a Secure Context for microphone (`getUserMedia`), system/tab audio (`getDisplayMedia`), `AudioWorklet`, Service Worker, Screen Wake Lock, and WebGPU.
 
 ---
 

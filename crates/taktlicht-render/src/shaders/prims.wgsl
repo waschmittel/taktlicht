@@ -118,12 +118,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let glyph_cov = textureSample(glyph_atlas, glyph_sampler, in.glyph_uv).r;
 
     var col = in.color0;
-    var cov: f32 = 0.0;
+    var d: f32 = 100.0;
 
-    if kind >= 3.5 {
-        cov = glyph_cov;
-    } else {
-        var d: f32 = 100.0;
+    if kind < 3.5 {
         if kind < 0.5 {
             // Rounded rect / squircle
             let r = in.params.y;
@@ -172,10 +169,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             // Circle
             d = length(in.frag_px - in.p0) - in.p1.x;
         }
-
-        let aa = max(fwidth(d), 0.75);
-        cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
     }
+
+    // Compute derivative outside non-uniform branches to satisfy strict WebGPU WGSL uniformity rules.
+    let aa = max(fwidth(d), 0.75);
+    let shape_cov = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
+    let cov = select(shape_cov, glyph_cov, kind >= 3.5);
 
     let alpha = col.a * cov;
     if alpha <= 0.001 {

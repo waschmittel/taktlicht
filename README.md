@@ -3,12 +3,13 @@
 
   <h1>Taktlicht</h1>
 
-  <p>A calm, minimalist music visualizer and screensaver for <strong>Mac, Windows, Linux, and Android</strong>.<br />
+  <p>A calm, minimalist music visualizer and screensaver for <strong>Mac, Windows, Linux, Android, and Web</strong>.<br />
   25 beat-reactive &amp; clock visuals on pure black — designed to look great on OLED and Mini-LED screens.</p>
 
   <p>
+    <a href="https://waschmittel.github.io/taktlicht/"><img src="https://img.shields.io/badge/⚡%20Try%20Web%20App-1db954?style=for-the-badge" alt="Try Taktlicht Web App" /></a>
     <a href="https://youtu.be/jgBcEtzCrR8"><img src="https://img.shields.io/badge/▶%20Watch%2060fps%20Demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch 60fps Demo on YouTube" /></a>
-    <a href="https://github.com/waschmittel/taktlicht/releases"><img src="https://img.shields.io/badge/⬇%20Download%20Latest-1db954?style=for-the-badge" alt="Download Latest Release" /></a>
+    <a href="https://github.com/waschmittel/taktlicht/releases"><img src="https://img.shields.io/badge/⬇%20Download%20Latest-111111?style=for-the-badge" alt="Download Latest Release" /></a>
   </p>
 
   <br />
@@ -94,6 +95,23 @@ Then open **Taktlicht** once and allow **System Audio Recording** when asked so 
 1. Download `Taktlicht-android-*.apk` from **[Releases](https://github.com/waschmittel/taktlicht/releases)** and install it.
 2. Open **Taktlicht** once and allow audio permission. Swipe left/right to change visuals, tap to change colors, double-tap for CRT/VFD looks, and long-press for settings.
 3. To use it as your Screen Saver, go to **Settings → Display → Screen saver** and pick **Taktlicht**.
+
+</details>
+
+<details>
+<summary>Web (Browser &amp; iPhone / iPad Home Screen App)</summary>
+
+Try it live on **[waschmittel.github.io/taktlicht](https://waschmittel.github.io/taktlicht/)** (or open the **[Web Visualizer](https://waschmittel.github.io/taktlicht/app/)** directly). It runs the exact Rust DSP and `wgpu` engine (WebGPU with automatic WebGL2 fallback) in your browser via WebAssembly:
+
+- **iPhone &amp; iPad:** Open **[waschmittel.github.io/taktlicht/app/](https://waschmittel.github.io/taktlicht/app/)** in Safari and tap **Share → Add to Home Screen** to install Taktlicht as a full-screen standalone app with microphone input and screen wake lock.
+- **Microphone:** Click **Microphone** in the HUD or Settings (automatically disables browser voice filtering like AEC/AGC/NS for clean music response; supports choosing a specific input device and gain).
+- **System / Tab Audio:** Click **System Audio** in Chrome, Edge, or Brave on desktop to capture a Browser Tab (*"Share tab audio"*) or Entire Screen (*"Also share system audio"* on Chrome 141+ / macOS 14.2+).
+- **Run locally:**
+  ```bash
+  rustup target add wasm32-unknown-unknown
+  cargo install wasm-bindgen-cli --version 0.2.131 --locked
+  ./scripts/run-web.sh
+  ```
 
 </details>
 

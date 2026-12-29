@@ -5,6 +5,7 @@ members = [
     "crates/taktlicht-render",
     "crates/taktlicht-ffi",
     "crates/taktlicht-desktop",
+    "crates/taktlicht-web",
 ]
 
 [workspace.package]

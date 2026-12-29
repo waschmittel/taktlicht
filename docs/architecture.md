@@ -14,10 +14,22 @@ taktlicht/
 ├── scripts/
 │   ├── check.sh                       # Full local CI check (swiftc, fmt, clippy, cargo test)
 │   ├── run.sh                         # Ensure macOS tap helper is built and run release binary
+│   ├── build-web.sh                   # Build taktlicht-web WASM bundle into web/pkg/
+│   ├── run-web.sh                     # Build web bundle if needed & serve web/ on localhost
 │   ├── package-macos-app.sh           # Packages Taktlicht.app + embedded TaktlichtSaver.appex
 │   ├── verify-macos-appex.sh          # Verifies code signatures, entitlements, ObjC classes & FFI
 │   ├── install-macos-saver.sh         # Installs Taktlicht.app, registers .appex, optional audio bridge LaunchAgent
 │   └── package-windows-scr.ps1        # Builds & stages Windows Taktlicht.scr screensaver
+├── web/                               # GitHub Pages landing site + installable PWA visualizer
+│   ├── index.html / landing.css       # Concise OLED landing page advertising native app & Web PWA
+│   ├── icons/                         # Apple touch icon (180px), PWA icons (192/512px), favicon
+│   └── app/                           # Installable iOS/iPadOS/desktop standalone PWA visualizer
+│       ├── index.html / styles.css    # Full-viewport canvas, safe-area OLED HUD, Settings modal
+│       ├── manifest.webmanifest       # Standalone PWA manifest (start_url: "./", #000000)
+│       ├── sw.js                      # Network-first app-shell service worker
+│       ├── app.js                     # WASM engine lifecycle, Wake Lock, touch/keys, localStorage
+│       ├── audio.js                   # Microphone (getUserMedia) + System/Tab Audio (getDisplayMedia)
+│       └── audio-worklet.js           # Low-latency stereo PCM AudioWorkletProcessor
 ├── macos/
 │   ├── taktlicht_tap.swift            # macOS 14.2+ Core Audio global system stereo tap helper
 │   └── saver/                         # Native macOS .appex screensaver extension (Swift -> libtaktlicht_ffi.a)
@@ -70,6 +82,8 @@ taktlicht/
     ├── taktlicht-ffi/                 # C-ABI & JNI native screensaver bridge (staticlib + cdylib)
     │   ├── include/taktlicht.h        # Stable C header shared by macOS Swift & Android NDK JNI
     │   └── src/lib.rs                 # TaktlichtEngine over CAMetalLayer / ANativeWindow + catalog API
+    ├── taktlicht-web/                 # Safe Rust WASM bridge (WebGPU + WebGL2 fallback)
+    │   └── src/lib.rs                 # WebState (unit-tested) + wasm-bindgen WebTaktlichtEngine
     └── taktlicht-desktop/             # Cross-platform desktop app, Windows .scr & --audio-bridge
         └── src/
             ├── main.rs                # winit 0.30 loop, CLI + Windows /s /p /c + --audio-bridge

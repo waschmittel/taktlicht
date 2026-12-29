@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Taktlicht" />
+    <meta
+      name="description"
+      content="Taktlicht — a calm, minimalist OLED music visualizer and screensaver for Mac, Windows, Linux, Android, and Web."
+    />
+    <link rel="manifest" href="./app/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
+    <title>Taktlicht — Minimalist OLED Music Visualizer &amp; Screen Saver</title>
+    <link rel="stylesheet" href="./landing.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <img
+          src="./icons/icon-192.png"
+          width="72"
+          height="72"
+          alt="Taktlicht icon"
+          class="hero-icon"
+        />
+        <h1>Taktlicht</h1>
+        <p class="tagline">
+          A calm, minimalist music visualizer &amp; screensaver.<br />
+          25 beat-reactive &amp; clock visuals on pure <code>#000000</code> OLED black.
+        </p>
+
+        <div class="cta-row">
+          <a href="./app/" class="btn btn-primary">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            Launch Web Visualizer
+          </a>
+          <a
+            href="https://github.com/waschmittel/taktlicht/releases"
+            class="btn btn-secondary"
+            target="_blank"
+            rel="noopener"
+          >
+            Download Native App
+          </a>
+        </div>
+
+        <div class="sub-links">
+          <a href="https://youtu.be/jgBcEtzCrR8" target="_blank" rel="noopener">Watch 60fps Demo</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://github.com/waschmittel/taktlicht" target="_blank" rel="noopener">GitHub</a>
+          <span aria-hidden="true">·</span>
+          <span>Mac · Windows · Linux · Android · iOS / Web</span>
+        </div>
+      </header>
+
+      <section class="showcase" aria-label="25 visualizations preview">
+        <a href="./app/" class="showcase-frame" title="Open Taktlicht Web Visualizer">
+          <img
+            src="./assets/demo-matrix.gif"
+            alt="All 25 Taktlicht visualizations reacting to music on pure OLED black"
+            loading="eager"
+          />
+        </a>
+        <p class="caption">
+          All 25 visualizations across 9 OLED palettes and 4 screen looks (OLED, CRT, CRT + Phosphor, VFD).
+        </p>
+      </section>
+
+      <section class="pillars" aria-label="Key features">
+        <article class="pillar">
+          <h2>Pure <code>#000000</code> Black</h2>
+          <p>Zero gray bars, bezels, or idle chrome — unlit OLED and Mini-LED pixels stay completely off.</p>
+        </article>
+        <article class="pillar">
+          <h2>Native App &amp; Screen Saver</h2>
+          <p>Runs as a standalone app or native screensaver on macOS, Windows, Linux, and Android with live system audio.</p>
+        </article>
+        <article class="pillar">
+          <h2>25 Visuals · 9 Themes · 4 Looks</h2>
+          <p>Squircle VU meters, parallax ribbons, spectral beat woofers, and minimalist beat-synced clocks.</p>
+        </article>
+        <article class="pillar">
+          <h2>Web &amp; iPad / iPhone App</h2>
+          <p>Same Rust DSP &amp; GPU engine in WebAssembly with mic or tab/system audio — installable on your Home Screen.</p>
+        </article>
+      </section>
+
+      <section class="install" aria-label="Install options">
+        <div class="install-card">
+          <div class="install-label">macOS (Homebrew — App + Screen Saver)</div>
+          <div class="cmd-row">
+            <code id="brew-cmd">brew install waschmittel/taktlicht/taktlicht-screensaver</code>
+            <button id="copy-brew" type="button" class="copy-btn">Copy</button>
+          </div>
+        </div>
+
+        <div class="install-grid">
+          <div class="install-card">
+            <div class="install-label">Windows · Linux · Android</div>
+            <p class="install-desc">
+              Grab native <code>.exe</code> / <code>.scr</code>, Linux binary, or Android APK from
+              <a href="https://github.com/waschmittel/taktlicht/releases" target="_blank" rel="noopener">GitHub Releases</a>.
+            </p>
+          </div>
+          <div class="install-card">
+            <div class="install-label">iPhone &amp; iPad (Home Screen App)</div>
+            <p class="install-desc">
+              Open the <a href="./app/">Web Visualizer</a> in Safari and tap
+              <strong>Share → Add to Home Screen</strong> to run full-screen with microphone input.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span>Taktlicht</span>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/waschmittel/taktlicht" target="_blank" rel="noopener">Source on GitHub</a>
+        <span aria-hidden="true">·</span>
+        <span>MIT License</span>
+      </footer>
+    </main>
+
+    <script>
+      const copyBtn = document.getElementById('copy-brew');
+      const brewCmd = document.getElementById('brew-cmd');
+      copyBtn?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(brewCmd.textContent.trim());
+          copyBtn.textContent = 'Copied';
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy';
+          }, 1800);
+        } catch {
+          // ignore clipboard errors
+        }
+      });
+    </script>
+  </body>
+</html>

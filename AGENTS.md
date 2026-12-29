@@ -8,6 +8,8 @@ Guidance for AI coding agents working on **Taktlicht** (`taktlicht`).
 ./scripts/check.sh                # Full quality gate (swiftc, fmt, clippy, cargo test)
 ./build.sh                        # Full build + stage macOS tap helper (--debug, --skip-tests, --app)
 ./scripts/run.sh [--demo]         # Build tap helper if needed & run release binary
+./scripts/build-web.sh            # Build WebAssembly bundle into web/pkg/ (requires wasm32-unknown-unknown + wasm-bindgen)
+./scripts/run-web.sh [--port 8080]# Build web bundle if needed & serve web/ on http://localhost:8080
 
 # Or invoke individual commands directly:
 cargo fmt --check
@@ -33,7 +35,7 @@ swiftc -O -warnings-as-errors -module-cache-path /tmp/swift-module-cache \
 
 ## Architecture Overview
 
-Taktlicht is a 4-crate Cargo workspace (see `docs/architecture.md` for the full file tree):
+Taktlicht is a 5-crate Cargo workspace (see `docs/architecture.md` for the full file tree):
 
 | Crate | Responsibility | Platform deps |
 | --- | --- | --- |
@@ -41,6 +43,7 @@ Taktlicht is a 4-crate Cargo workspace (see `docs/architecture.md` for the full 
 | `crates/taktlicht-render` | All 25 visualizers, 9 semantic OLED palettes, embedded Inter Display (`ExtraLight 200` / `Light 300`) clock glyph atlas & 5×7 squircle clock, Horizon Baseline Strip (`now_playing.rs`: 16×16 Squircle Matrix cover art + 5×7 Squircle Dot-Matrix track readout + 1 px progress horizon), instanced SDF + glyph `DrawList`, WGSL shaders (`prims.wgsl` + `post.wgsl`), and `wgpu` GPU pipeline (OLED Pure, CRT, CRT + Phosphor, VFD). | `wgpu`, `ab_glyph` (no windowing, no audio) |
 | `crates/taktlicht-ffi` | C-ABI (`include/taktlicht.h`, `staticlib` + `cdylib`) native screensaver bridge wrapping `Analyzer` + `GpuRenderer` over raw `CAMetalLayer*` (macOS `.appex`) and `ANativeWindow*` (Android `DreamService`), plus catalog introspection, minute-based & track-change auto-cycle, and 25-visualizer cycle bitmasks (`taktlicht_engine_set_cycle_mask`) for native settings sheets. Only crate allowed to use `unsafe`. | `wgpu`, raw surface handles |
 | `crates/taktlicht-desktop` | Cross-platform desktop runner (`winit` 0.30 + `egui` 0.38 overlay), 3-second mouse-move shortcuts HUD (zero GPU work when hidden), full Configuration Dialog (`O` / `,` / `Cmd+,` and `--config` / Windows `/c`), CLI & Windows `.scr` flags (`/s`, `/p`, `/c`), headless `--audio-bridge` local UDP streamer for sandboxed macOS screensavers, macOS `caffeinate -di -w <pid>` keep-awake guard during visuals, TOML config persistence (`auto_cycle_mode`, `auto_cycle_minutes`, `enabled_visualizers`, `show_now_playing`), hotkeys (`N` toggles Now Playing strip), timer & track-change filtered auto-cycle (uses actual OS track changes when Now Playing is shown, falling back to silence-gap detection otherwise), screensaver exit-on-input, macOS `taktlicht_tap` & `taktlicht_nowplaying` subprocess readers, Linux `playerctl` / Windows WinRT SMTC Now Playing providers, and Windows/Linux `cpal` loopback capture. | OS audio + windowing |
+| `crates/taktlicht-web` | WebAssembly (`wasm32-unknown-unknown`, `cdylib` + `rlib`, 100% safe Rust) bridge wrapping `Analyzer` + `GpuRenderer` over HTML `<canvas>` (`wgpu` WebGPU with WebGL2 fallback), paired with `web/` (Web Audio `AudioWorklet` microphone + `getDisplayMedia` system/tab audio capture, OLED HUD, settings modal, and `localStorage` persistence). | `wgpu` (`webgpu` + `webgl`), `wasm-bindgen`, `web-sys` (`wasm32` only) |
 
 ## Critical Invariants (Read Before Editing)
 
