@@ -107,14 +107,21 @@
                 </select>
               </label>
               <label class="field">
-                <span>Input Gain (<span id="cfg-gain-val">1.00×</span>)</span>
-                <input id="cfg-gain" type="range" min="0.25" max="4.0" step="0.05" value="1.0" />
+                <span>Input Gain (<span id="cfg-gain-val">0 dB</span>)</span>
+                <input id="cfg-gain" type="range" min="-6" max="30" step="1" value="0" />
+                <div class="level-meter" aria-label="Live input level">
+                  <div id="cfg-level-fill" class="level-meter-fill"></div>
+                </div>
               </label>
               <label class="field">
                 <span>Demo Groove</span>
                 <select id="cfg-groove"></select>
               </label>
             </div>
+            <label class="toggle-label">
+              <input id="cfg-auto-level" type="checkbox" checked />
+              <span>Auto-level microphone (music-safe boost + 30 Hz rumble filter)</span>
+            </label>
           </section>
 
           <!-- Display & VU -->

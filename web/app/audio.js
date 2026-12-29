@@ -4,10 +4,11 @@
 // - Built-in Demo mode (stops capture stream so browser mic/share indicator clears)
 
 export class WebAudioCapture {
-  constructor({ onPcm, onStateChange, onError }) {
+  constructor({ onPcm, onStateChange, onError, onLevel }) {
     this._onPcm = onPcm;
     this._onStateChange = onStateChange;
     this._onError = onError;
+    this._onLevel = onLevel || null;
 
     this._mode = 'demo'; // 'demo' | 'mic' | 'system'
     this._deviceId = '';
@@ -15,9 +16,14 @@ export class WebAudioCapture {
     this._stream = null;
     this._ctx = null;
     this._source = null;
+    this._hpf = null;
     this._node = null;
     this._silentGain = null;
-    this._gain = 1.0;
+
+    this._gainDb = 0; // -6 dB .. +30 dB manual trim
+    this._autoLevel = true; // music-safe mic auto-leveler (mic mode only)
+    this._envRms = 0.04;
+    this._smoothAutoGain = 4.0;
   }
 
   get mode() {
@@ -32,8 +38,12 @@ export class WebAudioCapture {
     return this._deviceId;
   }
 
-  setGain(gain) {
-    this._gain = Math.max(0.25, Math.min(4.0, Number(gain) || 1.0));
+  setGainDb(db) {
+    this._gainDb = Math.max(-6, Math.min(30, Number(db) || 0));
+  }
+
+  setAutoLevel(enabled) {
+    this._autoLevel = Boolean(enabled);
   }
 
   static supportsMic() {
@@ -73,6 +83,14 @@ export class WebAudioCapture {
         // ignore teardown errors
       }
       this._node = null;
+    }
+    if (this._hpf) {
+      try {
+        this._hpf.disconnect();
+      } catch {
+        // ignore
+      }
+      this._hpf = null;
     }
     if (this._source) {
       try {
@@ -284,7 +302,18 @@ export class WebAudioCapture {
         };
       }
 
-      source.connect(node);
+      // 30 Hz high-pass filter in mic mode removes desk bumps, handling rumble, and AC hum
+      let hpf = null;
+      if (mode === 'mic' && typeof ctx.createBiquadFilter === 'function') {
+        hpf = ctx.createBiquadFilter();
+        hpf.type = 'highpass';
+        hpf.frequency.value = 30;
+        hpf.Q.value = 0.707;
+        source.connect(hpf);
+        hpf.connect(node);
+      } else {
+        source.connect(node);
+      }
       node.connect(silentGain);
       silentGain.connect(ctx.destination);
 
@@ -305,10 +334,13 @@ export class WebAudioCapture {
       this._stream = stream;
       this._ctx = ctx;
       this._source = source;
+      this._hpf = hpf;
       this._node = node;
       this._silentGain = silentGain;
       this._mode = mode;
       this._label = label;
+      this._envRms = 0.04;
+      this._smoothAutoGain = 4.0;
       this._onStateChange({ mode, label });
       return true;
     } catch (err) {
@@ -320,12 +352,63 @@ export class WebAudioCapture {
   }
 
   _deliverPcm(pcm, channels, sampleRate) {
-    if (this._gain !== 1.0) {
-      const g = this._gain;
+    const manualGain = Math.pow(10, this._gainDb / 20);
+    let totalGain = manualGain;
+
+    if (this._mode === 'mic' && this._autoLevel) {
+      let sumSq = 0;
       for (let i = 0; i < pcm.length; i++) {
-        pcm[i] = Math.max(-1.0, Math.min(1.0, pcm[i] * g));
+        const s = pcm[i];
+        sumSq += s * s;
+      }
+      const rms = Math.sqrt(sumSq / Math.max(1, pcm.length));
+      const dt = pcm.length / Math.max(1, channels * sampleRate);
+
+      // Slow music-safe envelope: fast attack (~80 ms) avoids clipping on sudden peaks,
+      // slow release (~6.5 s) keeps quiet intros/breakdowns dynamic, and noise floor avoids boosting room hiss.
+      const NOISE_FLOOR = 0.0018;
+      const TARGET_RMS = 0.22;
+      if (rms > this._envRms) {
+        const a = 1 - Math.exp(-dt / 0.08);
+        this._envRms += (rms - this._envRms) * a;
+      } else if (rms > NOISE_FLOOR) {
+        const a = 1 - Math.exp(-dt / 6.5);
+        this._envRms += (rms - this._envRms) * a;
+      }
+
+      const targetAuto = Math.max(1.0, Math.min(22.0, TARGET_RMS / Math.max(this._envRms, 0.009)));
+      const gAlpha = 1 - Math.exp(-dt / 0.12);
+      this._smoothAutoGain += (targetAuto - this._smoothAutoGain) * gAlpha;
+
+      // Smoothly taper auto-boost down to 1x in near-silence so room hiss stays pitch black
+      const gateT = Math.max(0, Math.min(1, (rms - NOISE_FLOOR * 0.6) / (NOISE_FLOOR * 1.9)));
+      const gate = gateT * gateT * (3 - 2 * gateT);
+      const effectiveAuto = 1.0 + (this._smoothAutoGain - 1.0) * gate;
+      totalGain = effectiveAuto * manualGain;
+    }
+
+    let postSumSq = 0;
+    if (totalGain !== 1.0) {
+      for (let i = 0; i < pcm.length; i++) {
+        const v = Math.tanh(pcm[i] * totalGain);
+        pcm[i] = v;
+        postSumSq += v * v;
+      }
+    } else if (this._onLevel) {
+      for (let i = 0; i < pcm.length; i++) {
+        const v = pcm[i];
+        postSumSq += v * v;
       }
     }
+
+    if (this._onLevel) {
+      const postRms = Math.sqrt(postSumSq / Math.max(1, pcm.length));
+      const dbfs = 20 * Math.log10(Math.max(postRms, 1e-5));
+      const meter = Math.max(0, Math.min(1, (dbfs + 54) / 50));
+      const effectiveDb = 20 * Math.log10(Math.max(totalGain, 1e-3));
+      this._onLevel({ meter, effectiveDb });
+    }
+
     this._onPcm(pcm, channels, sampleRate);
   }
 }

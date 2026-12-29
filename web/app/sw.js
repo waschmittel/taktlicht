@@ -2,7 +2,7 @@
 // Network-first with cache fallback so GitHub Pages updates arrive immediately
 // while installed iOS/iPadOS/desktop PWAs still launch cleanly offline.
 
-const CACHE_NAME = 'taktlicht-web-v1';
+const CACHE_NAME = 'taktlicht-web-v2';
 const APP_SHELL = [
   './',
   './index.html',

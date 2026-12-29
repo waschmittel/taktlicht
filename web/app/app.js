@@ -12,7 +12,8 @@ const DEFAULT_PREFS = {
   display: 'oled',
   groove: 'house',
   vuBands: 24,
-  gain: 1.0,
+  gainDb: 0,
+  autoLevelMic: true,
   autoCycleMode: 'off', // 'off' | 'timer' | 'track-change'
   autoCycleMinutes: 3,
   cycleMask: 0x01ffffff,
@@ -141,6 +142,7 @@ async function main() {
 
   let settingsOpen = false;
   let hudTimer = null;
+  let latestMeter = 0;
 
   const audio = new WebAudioCapture({
     onPcm: (pcm, channels, sampleRate) => {
@@ -148,14 +150,25 @@ async function main() {
     },
     onStateChange: ({ mode, label }) => {
       engine.set_demo_mode(mode === 'demo');
+      if (mode === 'demo') {
+        latestMeter = 0;
+        $('cfg-level-fill').style.width = '0%';
+      }
       syncAudioUi(mode, label);
       refreshMicDevices();
     },
     onError: (msg) => {
       showToast(msg, true);
     },
+    onLevel: ({ meter }) => {
+      latestMeter = meter;
+      if (settingsOpen) {
+        $('cfg-level-fill').style.width = `${Math.round(meter * 100)}%`;
+      }
+    },
   });
-  audio.setGain(prefs.gain);
+  audio.setGainDb(prefs.gainDb);
+  audio.setAutoLevel(prefs.autoLevelMic);
 
   if (!WebAudioCapture.supportsSystemAudio()) {
     $('btn-system').classList.add('hidden');
@@ -338,6 +351,11 @@ async function main() {
     }
   }
 
+  function formatGainDb(db) {
+    const n = Math.round(Number(db) || 0);
+    return n > 0 ? `+${n} dB` : `${n} dB`;
+  }
+
   function syncUiFromEngine() {
     const st = JSON.parse(engine.state_json());
     $('hud-vis-name').textContent = `#${st.visualizer} ${st.visualizerName}`;
@@ -348,8 +366,10 @@ async function main() {
     $('cfg-display').value = st.display;
     $('cfg-bands').value = String(st.vuBands);
     $('cfg-bands-val').textContent = String(st.vuBands);
-    $('cfg-gain').value = String(prefs.gain);
-    $('cfg-gain-val').textContent = `${prefs.gain.toFixed(2)}×`;
+    $('cfg-gain').value = String(prefs.gainDb);
+    $('cfg-gain-val').textContent = formatGainDb(prefs.gainDb);
+    $('cfg-auto-level').checked = Boolean(prefs.autoLevelMic);
+    $('cfg-level-fill').style.width = `${Math.round(latestMeter * 100)}%`;
     $('cfg-autocycle-mode').value = prefs.autoCycleMode;
     $('cfg-autocycle-mins').value = String(prefs.autoCycleMinutes);
     $('cfg-autocycle-mins').disabled = prefs.autoCycleMode !== 'timer';
@@ -437,9 +457,15 @@ async function main() {
   });
 
   $('cfg-gain').addEventListener('input', (ev) => {
-    prefs.gain = Number(ev.target.value) || 1.0;
-    audio.setGain(prefs.gain);
-    $('cfg-gain-val').textContent = `${prefs.gain.toFixed(2)}×`;
+    prefs.gainDb = Number(ev.target.value) || 0;
+    audio.setGainDb(prefs.gainDb);
+    $('cfg-gain-val').textContent = formatGainDb(prefs.gainDb);
+    savePrefs(prefs);
+  });
+
+  $('cfg-auto-level').addEventListener('change', (ev) => {
+    prefs.autoLevelMic = Boolean(ev.target.checked);
+    audio.setAutoLevel(prefs.autoLevelMic);
     savePrefs(prefs);
   });
 
