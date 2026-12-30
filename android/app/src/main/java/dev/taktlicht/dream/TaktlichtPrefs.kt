@@ -30,6 +30,10 @@ data class TaktlichtConfig(
     val showNowPlaying: Boolean = true,
     /** Keep Taktlicht visible over the lock screen (`setShowWhenLocked`) without unlocking. */
     val showWhenLocked: Boolean = true,
+    /** Manual input gain trim in dB (`-6..+30 dB`). */
+    val inputGainDb: Int = 0,
+    /** Music-safe auto-leveler (slow release + noise-floor gate + tanh soft-limiter). */
+    val autoLevelAudio: Boolean = true,
 ) {
     val forceDemo: Boolean
         get() = audioSource == TaktlichtPrefs.AUDIO_DEMO
@@ -66,6 +70,8 @@ object TaktlichtPrefs {
     private const val KEY_PALETTE_CYCLE_MASK = "palette_cycle_mask"
     private const val KEY_SHOW_NOW_PLAYING = "show_now_playing"
     private const val KEY_SHOW_WHEN_LOCKED = "show_when_locked"
+    private const val KEY_INPUT_GAIN_DB = "input_gain_db"
+    private const val KEY_AUTO_LEVEL_AUDIO = "auto_level_audio"
     private const val DEFAULT_ALL_VIS_MASK = 0x01FF_FFFF
     private const val DEFAULT_ALL_PAL_MASK = 0x01FF
 
@@ -103,6 +109,8 @@ object TaktlichtPrefs {
             paletteCycleMask = if (rawPalMask == 0) DEFAULT_ALL_PAL_MASK else rawPalMask,
             showNowPlaying = sp.getBoolean(KEY_SHOW_NOW_PLAYING, true),
             showWhenLocked = sp.getBoolean(KEY_SHOW_WHEN_LOCKED, true),
+            inputGainDb = sp.getInt(KEY_INPUT_GAIN_DB, 0).coerceIn(-6, 30),
+            autoLevelAudio = sp.getBoolean(KEY_AUTO_LEVEL_AUDIO, true),
         )
     }
 
@@ -128,6 +136,8 @@ object TaktlichtPrefs {
             .putInt(KEY_PALETTE_CYCLE_MASK, if (validPalMask == 0) DEFAULT_ALL_PAL_MASK else validPalMask)
             .putBoolean(KEY_SHOW_NOW_PLAYING, config.showNowPlaying)
             .putBoolean(KEY_SHOW_WHEN_LOCKED, config.showWhenLocked)
+            .putInt(KEY_INPUT_GAIN_DB, config.inputGainDb.coerceIn(-6, 30))
+            .putBoolean(KEY_AUTO_LEVEL_AUDIO, config.autoLevelAudio)
             .apply()
     }
 }

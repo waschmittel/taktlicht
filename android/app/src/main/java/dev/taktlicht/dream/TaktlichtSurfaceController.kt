@@ -19,8 +19,10 @@ import android.view.SurfaceView
 import java.util.ArrayDeque
 import java.util.Calendar
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * Shared SurfaceView + Choreographer + live audio host for both the standalone
@@ -66,6 +68,9 @@ class TaktlichtSurfaceController(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var cachedOutputDeviceType: Int = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
     private var lastDeviceCheckMs: Long = 0L
+    private val gainLock = Any()
+    private var autoEnvRms: Float = 0.08f
+    private var smoothAutoGain: Float = 1.5f
     private var micRecord: AudioRecord? = null
     @Volatile
     private var micRunning: Boolean = false
@@ -99,6 +104,10 @@ class TaktlichtSurfaceController(
         if (sourceChanged) {
             lastLiveAudioMs = 0L
             lastPlaybackCaptureAudioMs = 0L
+            synchronized(gainLock) {
+                autoEnvRms = if (newConfig.audioSource == TaktlichtPrefs.AUDIO_MIC) 0.04f else 0.14f
+                smoothAutoGain = if (newConfig.audioSource == TaktlichtPrefs.AUDIO_MIC) 4.0f else 1.5f
+            }
             synchronized(pcmLock) { pcmQueue.clear() }
             if (running) {
                 stopAudioCapture()
@@ -207,13 +216,70 @@ class TaktlichtSurfaceController(
         if (peak > LIVE_PEAK_THRESHOLD) {
             lastLiveAudioMs = System.currentTimeMillis()
         }
+        val processed = applyInputGainAndAutoLevel(samples, channels, sampleRate)
         val ts = SystemClock.elapsedRealtime()
         synchronized(pcmLock) {
             while (pcmQueue.size >= MAX_QUEUED_CHUNKS) {
                 pcmQueue.removeFirst()
             }
-            pcmQueue.addLast(PcmChunk(samples, channels, sampleRate, ts))
+            pcmQueue.addLast(PcmChunk(processed, channels, sampleRate, ts))
         }
+    }
+
+    /**
+     * Applies manual Input Gain trim (`-6..+30 dB`) and the music-safe auto-leveler (modeled on
+     * `web/app/audio.js`: fast ~80 ms attack, slow ~14 s release so long quiet passages stay calm,
+     * noise-floor gate so silence stays `#000000`, and `tanh` soft-limiter so peaks never clip).
+     */
+    private fun applyInputGainAndAutoLevel(
+        samples: FloatArray,
+        channels: Int,
+        sampleRate: Int,
+    ): FloatArray {
+        val manualGain = 10.0.pow(config.inputGainDb / 20.0).toFloat()
+        var totalGain = manualGain
+
+        if (config.autoLevelAudio && samples.isNotEmpty()) {
+            var sumSq = 0.0f
+            for (s in samples) {
+                sumSq += s * s
+            }
+            val rms = sqrt(sumSq / samples.size)
+            val dt = (samples.size.toFloat() / (channels.coerceAtLeast(1) * sampleRate.coerceAtLeast(8_000)))
+                .coerceIn(0.002f, 0.1f)
+            val isMic = config.audioSource == TaktlichtPrefs.AUDIO_MIC
+            val noiseFloor = if (isMic) 0.0018f else 0.0015f
+            val targetRms = 0.28f
+            val maxBoost = if (isMic) 22.0f else 4.0f
+            val envFloor = if (isMic) 0.009f else 0.06f
+
+            val effectiveAuto = synchronized(gainLock) {
+                if (rms > autoEnvRms) {
+                    val a = 1.0f - exp((-dt / 0.08f).toDouble()).toFloat()
+                    autoEnvRms += (rms - autoEnvRms) * a
+                } else if (rms > noiseFloor) {
+                    val a = 1.0f - exp((-dt / 14.0f).toDouble()).toFloat()
+                    autoEnvRms += (rms - autoEnvRms) * a
+                }
+                val targetAuto = (targetRms / autoEnvRms.coerceAtLeast(envFloor)).coerceIn(1.0f, maxBoost)
+                val gAlpha = 1.0f - exp((-dt / 0.15f).toDouble()).toFloat()
+                smoothAutoGain += (targetAuto - smoothAutoGain) * gAlpha
+
+                val gateT = ((rms - noiseFloor * 0.6f) / (noiseFloor * 1.9f)).coerceIn(0.0f, 1.0f)
+                val gate = gateT * gateT * (3.0f - 2.0f * gateT)
+                1.0f + (smoothAutoGain - 1.0f) * gate
+            }
+            totalGain = effectiveAuto * manualGain
+        }
+
+        if (abs(totalGain - 1.0f) < 0.01f) {
+            return samples
+        }
+        val out = FloatArray(samples.size)
+        for (i in samples.indices) {
+            out[i] = tanh((samples[i] * totalGain).toDouble()).toFloat()
+        }
+        return out
     }
 
     private fun drainPcmQueue(handle: Long, nowMono: Long) {

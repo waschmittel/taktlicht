@@ -156,6 +156,31 @@ class TaktlichtSettingsActivity : Activity() {
         }
         root.addView(demoFallbackCheck)
 
+        val autoLevelCheck = CheckBox(this).apply {
+            text = "Auto-level input (music-safe boost for quiet audio & mic)"
+            textSize = 13f
+            setTextColor(Color.rgb(225, 230, 238))
+            isChecked = current.autoLevelAudio
+        }
+        root.addView(autoLevelCheck)
+
+        fun formatGainDb(db: Int): String = if (db > 0) "+$db dB" else "$db dB"
+        val gainLabel = addLabel("Input Gain: ${formatGainDb(current.inputGainDb)}")
+        val gainSeek = SeekBar(this).apply {
+            max = 36 // -6..+30 dB
+            progress = (current.inputGainDb + 6).coerceIn(0, 36)
+            setOnSeekBarChangeListener(
+                object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                        gainLabel.text = "Input Gain: ${formatGainDb(p - 6)}"
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                },
+            )
+        }
+        root.addView(gainSeek)
+
         addLabel("Demo Groove")
         val grooveSpinner = addSpinner(grooveNames, current.groove)
 
@@ -381,6 +406,8 @@ class TaktlichtSettingsActivity : Activity() {
                         paletteCycleMask = if (palMask == 0) TaktlichtNative.nativeAllPalettesMask() else palMask,
                         showNowPlaying = showNowPlayingCheck.isChecked,
                         showWhenLocked = showWhenLockedCheck.isChecked,
+                        inputGainDb = (gainSeek.progress - 6).coerceIn(-6, 30),
+                        autoLevelAudio = autoLevelCheck.isChecked,
                     ),
                 )
                 finish()
